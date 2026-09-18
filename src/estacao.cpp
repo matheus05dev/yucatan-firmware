@@ -191,7 +191,7 @@ void setup() {
   provisionar_estacao();
 
   Serial.println("======================================");
-  Serial.println("📡 NOME DA ESTAÇÃO LOÓGICA: " + station_id);
+  Serial.println("📡 NOME DA ESTAÇÃO LÓGICA: " + station_id);
   Serial.println("======================================");
 
   connectWiFi();
