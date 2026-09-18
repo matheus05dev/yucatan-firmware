@@ -1,10 +1,13 @@
 #include "env.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/gcm.h"
 #include "mbedtls/md.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <time.h>
 
 // ========== CONFIGURAÇÕES DE REDE E SECRETS ==========
 const char *ssid = ENV_WIFI_SSID;
@@ -16,6 +19,7 @@ const char *secret_key = ENV_SECRET_KEY;
 // Identidade
 String station_id = "";
 String mqtt_topic = "";
+String mqtt_topic_loc = "";
 String mac_address = "";
 
 WiFiClient espClient;
@@ -34,6 +38,16 @@ void connectWiFi() {
     Serial.print(".");
   }
   Serial.println("\n[Wi-Fi Conectado!] IP: " + WiFi.localIP().toString());
+
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  Serial.print("Sincronizando relogio via NTP");
+  time_t now = time(nullptr);
+  while (now < 24 * 3600) {
+    Serial.print(".");
+    delay(500);
+    now = time(nullptr);
+  }
+  Serial.println("\n[Relogio Sincronizado!]");
 }
 
 String generateUUID() {
@@ -70,6 +84,7 @@ void provisionar_estacao() {
   }
 
   mqtt_topic = "estacao/" + station_id + "/dados";
+  mqtt_topic_loc = "estacao/" + station_id + "/localizacao";
 }
 
 void reconnectMQTT() {
@@ -86,7 +101,7 @@ void reconnectMQTT() {
   }
 }
 
-// Assinatura usando sha256 mbedtls nativo do proprio ESP32
+// Assinatura usando sha256 mbedtls nativo
 String generateHMAC(String payload) {
   byte hmacResult[32];
   mbedtls_md_context_t ctx;
@@ -110,6 +125,59 @@ String generateHMAC(String payload) {
   return hashStr;
 }
 
+// Criptografia e conversao em Base64
+String encodeBase64(unsigned char *data, size_t length) {
+  size_t olen = 0;
+  mbedtls_base64_encode(NULL, 0, &olen, data, length);
+  unsigned char *buf = new unsigned char[olen];
+  mbedtls_base64_encode(buf, olen, &olen, data, length);
+  String out = String((char *)buf);
+  delete[] buf;
+  return out;
+}
+
+void encryptAESGCM(String payload, String &out_iv, String &out_tag,
+                   String &out_cipher) {
+  // 1. Gera uma chave EXATA de 32 bytes (256 bits) usando SHA-256 em cima do
+  // seu Token
+  byte aesKey[32];
+  mbedtls_md_context_t md_ctx;
+  mbedtls_md_init(&md_ctx);
+  mbedtls_md_setup(&md_ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+  mbedtls_md_starts(&md_ctx);
+  mbedtls_md_update(&md_ctx, (const unsigned char *)secret_key,
+                    strlen(secret_key));
+  mbedtls_md_finish(&md_ctx, aesKey);
+  mbedtls_md_free(&md_ctx);
+
+  mbedtls_gcm_context ctx;
+  mbedtls_gcm_init(&ctx);
+  // Usa a chave de 32-bytes perfeita gravada no aesKey pra iniciar o AES-256
+  mbedtls_gcm_setkey(&ctx, MBEDTLS_CIPHER_ID_AES, aesKey, 256);
+
+  // Gera IV randomico (Nonce) de 12 bytes
+  unsigned char iv[12];
+  for (int i = 0; i < 12; i++) {
+    iv[i] = esp_random() % 256;
+  }
+
+  const unsigned char *input = (const unsigned char *)payload.c_str();
+  size_t length = payload.length();
+  unsigned char *ciphertext = new unsigned char[length];
+  unsigned char tag[16];
+
+  mbedtls_gcm_crypt_and_tag(&ctx, MBEDTLS_GCM_ENCRYPT, length, iv, 12, NULL,
+                            0, // sem additional data
+                            input, ciphertext, 16, tag);
+
+  out_iv = encodeBase64(iv, 12);
+  out_tag = encodeBase64(tag, 16);
+  out_cipher = encodeBase64(ciphertext, length);
+
+  delete[] ciphertext;
+  mbedtls_gcm_free(&ctx);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -128,7 +196,7 @@ void setup() {
   connectWiFi();
 
   client.setServer(mqtt_server, mqtt_port);
-  client.setBufferSize(1024);
+  client.setBufferSize(4096);
 }
 
 void loop() {
@@ -162,44 +230,67 @@ void loop() {
     doc["gas"] = gas;
     doc["chuva_mm"] = chuva_mm;
 
-    // 2. Escaneamento Condicional para economizar Quota do Google
-    String wifi_str = "";
-    if (loopCounter % 6 == 1) {
-      Serial.println("\n🔎 Escaneando redes locais para Triangulacao (Quota "
-                     "Saving mode)...");
+    // 2. Escaneamento Condicional e Criptografia AES-GCM
+    if (loopCounter == 1) {
+      Serial.println(
+          "\n🔎 Escaneando redes locais para Triangulacao Segura...");
       int numRotas = WiFi.scanNetworks();
-      JsonArray redes_wifi = doc["redes_wifi"].to<JsonArray>();
 
       if (numRotas > 0) {
-        int limite = min(numRotas, 5);
+        JsonDocument doc_loc;
+        doc_loc["station_id"] = station_id;
+
+        JsonArray redes_wifi = doc_loc["redes_wifi"].to<JsonArray>();
+        int limite = min(numRotas, 10);
         for (int i = 0; i < limite; ++i) {
-          String bssid = WiFi.BSSIDstr(i);
-          int rssi = WiFi.RSSI(i);
-
           JsonObject roteador = redes_wifi.add<JsonObject>();
-          roteador["macAddress"] = bssid;
-          roteador["signalStrength"] = rssi;
+          roteador["macAddress"] = WiFi.BSSIDstr(i);
+          roteador["signalStrength"] = WiFi.RSSI(i);
+        }
 
-          // 2.1 Anexando BSSID e RSSI dinamicamente na base da Assinatura (Para
-          // blindar a localização de falsificações)
-          wifi_str += "|" + bssid + "|" + String(rssi);
+        String plainLoc;
+        serializeJson(doc_loc, plainLoc);
+
+        String b64_iv, b64_tag, b64_cipher;
+        encryptAESGCM(plainLoc, b64_iv, b64_tag, b64_cipher);
+
+        JsonDocument doc_out;
+        doc_out["station_id"] = station_id;
+        doc_out["iv"] = b64_iv;
+        doc_out["tag"] = b64_tag;
+        doc_out["ciphertext"] = b64_cipher;
+
+        String jsonPayloadLoc;
+        serializeJson(doc_out, jsonPayloadLoc);
+
+        Serial.print("=== 📨 [" + String(millis()) +
+                     "] MQTT P/ BACKEND (LOCALIZACAO AES-GCM) ===\n");
+        Serial.println(jsonPayloadLoc);
+
+        if (client.publish(mqtt_topic_loc.c_str(), jsonPayloadLoc.c_str())) {
+          Serial.println("[OK] Publicado Payload Blindado de Geolocalizacao");
+        } else {
+          Serial.println("[ERRO] MQTT Negou o pacote de geolocalizacao.");
         }
       }
       WiFi.scanDelete();
     }
 
-    // 3. Autenticacao de Segurança (HMAC-SHA256 Completo)
-    uint32_t nonce_val = esp_random(); // Nonce aleatorio gerado pelo RNG do
-                                       // ESP32 (Proteção Anti-Replay)
-    String nonce = String(nonce_val);
+    // 3. Autenticacao de Segurança (HMAC-SHA256 Completo para Telemetria)
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    long long nonce_val =
+        (long long)tv.tv_sec * 1000LL + (long long)tv.tv_usec / 1000LL;
+    char nonce_buf[32];
+    sprintf(nonce_buf, "%lld", nonce_val);
+    String nonce = String(nonce_buf);
     doc["nonce"] = nonce_val;
 
-    // A string-base agora incorpora a telemetria plena E o array de localizacao
-    // temporal
+    // A string-base pura do clima (agora desvinculada do Wi-Fi)
     String textoBaseMqtt = station_id + "|" + nonce + "|" +
                            String(temperatura) + "|" + String(umidade) + "|" +
                            String(luz_pct) + "|" + String(pressao) + "|" +
-                           String(gas) + "|" + String(chuva_mm) + wifi_str;
+                           String(gas) + "|" + String(chuva_mm);
 
     doc["signature"] = generateHMAC(textoBaseMqtt);
 
