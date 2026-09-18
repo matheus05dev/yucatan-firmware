@@ -39,7 +39,8 @@ void connectWiFi() {
   }
   Serial.println("\n[Wi-Fi Conectado!] IP: " + WiFi.localIP().toString());
 
-  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  configTime(-3 * 3600, 0, "pool.ntp.org",
+             "time.nist.gov"); // Fuso GMT-3 (Brasil)
   Serial.print("Sincronizando relogio via NTP");
   time_t now = time(nullptr);
   while (now < 24 * 3600) {
@@ -212,6 +213,12 @@ void loop() {
 
     JsonDocument doc;
 
+    char timeStr[20] = "00:00:00";
+    struct tm timeinfo;
+    if (getLocalTime(&timeinfo)) {
+      strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
+    }
+
     // 1. Dados Basicos de Clima
     int temperatura = 24 + random(-1, 2);
     int umidade = 62 + random(-2, 3);
@@ -263,7 +270,7 @@ void loop() {
         String jsonPayloadLoc;
         serializeJson(doc_out, jsonPayloadLoc);
 
-        Serial.print("=== 📨 [" + String(millis()) +
+        Serial.print("=== 📨 [" + String(timeStr) +
                      "] MQTT P/ BACKEND (LOCALIZACAO AES-GCM) ===\n");
         Serial.println(jsonPayloadLoc);
 
@@ -298,7 +305,7 @@ void loop() {
     String jsonPayload;
     serializeJson(doc, jsonPayload);
 
-    Serial.print("=== 📨 [" + String(millis()) + "] MQTT P/ BACKEND ===\n");
+    Serial.print("=== 📨 [" + String(timeStr) + "] MQTT P/ BACKEND ===\n");
     Serial.println(jsonPayload);
 
     if (client.publish(mqtt_topic.c_str(), jsonPayload.c_str())) {
