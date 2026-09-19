@@ -248,12 +248,30 @@ void loop() {
         doc_loc["station_id"] = station_id;
 
         JsonArray redes_wifi = doc_loc["redes_wifi"].to<JsonArray>();
-        int limite = min(numRotas, 10);
-        for (int i = 0; i < limite; ++i) {
-          JsonObject roteador = redes_wifi.add<JsonObject>();
-          roteador["macAddress"] = WiFi.BSSIDstr(i);
-          roteador["signalStrength"] = WiFi.RSSI(i);
+
+        String bssids_vistos = "";
+        int redes_adicionadas = 0;
+
+        for (int i = 0; i < numRotas; ++i) {
+          String bssid_atual = WiFi.BSSIDstr(i);
+
+          // Ignora BSSIDs duplicados/gêmeos retornado pelo hardware
+          if (bssids_vistos.indexOf(bssid_atual) == -1) {
+            bssids_vistos += bssid_atual + "|";
+
+            JsonObject roteador = redes_wifi.add<JsonObject>();
+            roteador["macAddress"] = bssid_atual;
+            roteador["signalStrength"] = WiFi.RSSI(i);
+
+            redes_adicionadas++;
+            if (redes_adicionadas >= 10) {
+              break; // Capacidade limite da matriz geoloc
+            }
+          }
         }
+
+        Serial.print("✅ Redes únicas coletadas com sucesso: ");
+        Serial.println(redes_adicionadas);
 
         String plainLoc;
         serializeJson(doc_loc, plainLoc);
