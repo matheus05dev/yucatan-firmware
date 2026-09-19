@@ -24,35 +24,48 @@ Como o hardware envia uma matriz sobredeterminada de dados (de 5 a 15 redes), o 
 ### 1. Transformando Potência de Rádio (RSSI) em Distância
 Antes de calcular as coordenadas, o sistema converte a força do rádio (RSSI) em uma régua métrica através da **Equação de Perda de Caminho no Espaço Livre (FSPL - Free-Space Path Loss)**:
 
-\[d = 10 ^ { \frac{TxPower - RSSI}{10n} }\]
+$$
+d = 10 ^ { \frac{TxPower - RSSI}{10n} }
+$$
 
 Onde:
-*   d: Distância estimada até o ponto de acesso (em metros).
-*   TxPower: Potência teórica do sinal a exatamente 1 metro do roteador (fixado em torno de `-59 dBm`).
-*   RSSI: Indicador de intensidade do sinal capturado pelo ESP32 (ex: `-69 dBm`).
-*   n: Expoente de perda do caminho ambiental (fator de atenuação que varia de `2.0` no ar livre a `3.0` dentro de prédios).
+*   $d$: Distância estimada até o ponto de acesso (em metros).
+*   $TxPower$: Potência teórica do sinal a exatamente 1 metro do roteador (fixado em torno de `-59 dBm`).
+*   $RSSI$: Indicador de intensidade do sinal capturado pelo ESP32 (ex: `-69 dBm`).
+*   $n$: Expoente de perda do caminho ambiental (fator de atenuação que varia de `2.0` no ar livre a `3.0` dentro de prédios).
 
 ---
 
 ### 2. O Sistema de Equações Circunferenciais
-Cada roteador i com coordenada geográfica conhecida \((x_i, y_i)\) e distância calculada \(d_i\) gera uma equação da circunferência. A posição real da nossa estação (X, Y) deve satisfazer o sistema quadrático simultaneamente:
+Cada roteador $i$ com coordenada geográfica conhecida $(x_i, y_i)$ e distância calculada $d_i$ gera uma equação da circunferência. A posição real da nossa estação $(X, Y)$ deve satisfazer o sistema quadrático simultaneamente:
 
-\[\begin{cases} (X - x_1)^2 + (Y - y_1)^2 = d_1^2 \\ (X - x_2)^2 + (Y - y_2)^2 = d_2^2 \\ \vdots \\ (X - x_n)^2 + (Y - y_n)^2 = d_n^2 \end{cases}\]
+$$
+\begin{cases} 
+(X - x_1)^2 + (Y - y_1)^2 = d_1^2 \\ 
+(X - x_2)^2 + (Y - y_2)^2 = d_2^2 \\ 
+\vdots \\ 
+(X - x_n)^2 + (Y - y_n)^2 = d_n^2 
+\end{cases}
+$$
 
-Como os obstáculos físicos (paredes, móveis) geram ruídos nas frentes de onda, os círculos nunca se cruzam em um ponto atômico perfeito. Para resolver este conflito com múltiplos sinais (n > 3), o algoritmo lineariza o sistema subtraindo a primeira equação de todas as outras, eliminando os termos quadráticos (X² e Y²).
+Como os obstáculos físicos (paredes, móveis) geram ruídos nas frentes de onda, os círculos nunca se cruzam em um ponto atômico perfeito. Para resolver este conflito com múltiplos sinais ($n > 3$), o algoritmo lineariza o sistema subtraindo a primeira equação de todas as outras, eliminando os termos quadráticos ($X^2$ e $Y^2$).
 
 ---
 
 ### 3. Resolução Matricial por Mínimos Quadrados (Ordinary Least Squares)
 A linearização transforma o problema geométrico em uma equação matricial clássica:
 
-\[A \cdot X = B\]
+$$
+A \cdot X = B
+$$
 
-Onde A representa a matriz de coeficientes das posições dos roteadores vizinhos, B armazena as diferenças de distância quadráticas, e X é o vetor incógnita contendo \(\begin{bmatrix} X \\ Y \end{bmatrix}\) (Latitude e Longitude).
+Onde $A$ representa a matriz de coeficientes das posições dos roteadores vizinhos, $B$ armazena as diferenças de distância quadráticas, e $X$ é o vetor incógnita contendo $\begin{bmatrix} X \\ Y \end{bmatrix}$ (Latitude e Longitude).
 
-Como a matriz A é retangular (ex: 15 linhas por 2 colunas devido aos 15 sinais coletados), ela não possui inversa direta. O sistema é resolvido aplicando a **Equação Normal dos Mínimos Quadrados (OLS)** para encontrar o ponto geométrico que minimiza globalmente a soma dos erros quadráticos das distâncias:
+Como a matriz $A$ é retangular (ex: 15 linhas por 2 colunas devido aos 15 sinais coletados), ela não possui inversa direta. O sistema é resolvido aplicando a **Equação Normal dos Mínimos Quadrados (OLS)** para encontrar o ponto geométrico que minimiza globalmente a soma dos erros quadráticos das distâncias:
 
-\[X = (A^T A)^{-1} A^T B\]
+$$
+X = (A^T A)^{-1} A^T B
+$$
 
 ```python
 import numpy as np
