@@ -19,6 +19,36 @@ O firmware é responsável por coletar dados de sensores de ambiente, realizar o
 
 Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a arquitetura do **Yacutan** utiliza **Trilateração**, baseando-se estritamente na distância estimada entre a estação (ESP32) e os roteadores Wi-Fi conhecidos ao seu redor.
 
+```mermaid
+graph TD
+    ESP[Estação ESP32] -->|Coleta RSSI| W{Redes Conhecidas}
+    W -->|MAC=A1| R1[Roteador 1: -60 dBm]
+    W -->|MAC=B2| R2[Roteador 2: -75 dBm]
+    W -->|MAC=C3| R3[Roteador 3: -55 dBm]
+    W -->|MAC=...| RN[Roteador N: -80 dBm]
+    
+    R1 -->|FSPL Eq.| D1((d1: 4m))
+    R2 -->|FSPL Eq.| D2((d2: 15m))
+    R3 -->|FSPL Eq.| D3((d3: 2m))
+    RN -->|FSPL Eq.| DN((dn: 22m))
+    
+    D1 --> OLS[Matriz OLS<br/>Minimos Quadrados]
+    D2 --> OLS
+    D3 --> OLS
+    DN --> OLS
+    
+    OLS -->|Vetor X, Y Otimizado| MAP((📍 Posição Final))
+    
+    classDef roteador fill:#1f2937,stroke:#3b82f6,stroke-width:2px,color:#fff;
+    classDef esp fill:#2563eb,stroke:#fff,stroke-width:3px,color:#fff;
+    classDef box fill:#374151,stroke:#10b981,stroke-width:2px,color:#fff;
+    classDef dist fill:#4b5563,stroke:#f59e0b,stroke-width:2px,color:#fff;
+    class ESP esp;
+    class R1,R2,R3,RN roteador;
+    class OLS box;
+    class D1,D2,D3,DN dist;
+```
+
 Como o hardware envia uma matriz sobredeterminada de dados (de 5 a 15 redes), o backend aplica geometria computacional e álgebra linear para cravar a localização da estação em duas etapas.
 
 ### 1. Transformando Potência de Rádio (RSSI) em Distância
