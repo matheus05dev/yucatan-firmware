@@ -1,21 +1,25 @@
 # Yacutan Firmware (ESP32) 🌦️
 
+## 📖 Sobre o Projeto
+
 Bem-vindo ao repositório de firmware do projeto **Yacutan**, uma solução avançada de monitoramento climático e geolocalização baseada em hardware ESP32.
 
 O firmware é responsável por coletar dados de sensores de ambiente, realizar o escaneamento de redes sem fio para cálculos de localização indoor/outdoor e transmitir tudo de forma excepcionalmente segura via protocolo MQTT.
 
-## 🚀 Principais Funcionalidades
+### 🚀 Principais Funcionalidades
 
-- **Telemetria Ambiental**: Coleta de temperatura, umidade, luminosidade, pressão atmosférica, nível de gás e índice pluviométrico.
-- **Segurança e Criptografia (MbedTLS)**:
-  - **Autenticação de Telemetria**: Payload assinado via `HMAC-SHA256` utilizando um `nonce` com Entropia de Hardware (True RNG) para proteção contra ataques de *Replay* e adulterações em trânsito.
-  - **Blindagem de Geolocalização**: Criptografia de ponta a ponta `AES-256-GCM` do payload de geometria de redes Wi-Fi, protegendo a privacidade dos dispositivos antes mesmo de sair do hardware.
-- **Comunicação MQTT Resiliente**: Tolerância a falhas na camada de rede com auto-reconectividade e `JSON` minificado (usando `ArduinoJson`).
-- **Identity via True RNG**: Geração autônoma de UUIDv4 por entropia de rádio gravada na _Non-Volatile Memory_ (`Preferences` / NVS).
+- **Identidade via True RNG**: Geração autônoma de UUIDv4 por entropia de rádio gravada na _Non-Volatile Memory_ (`Preferences` / NVS).
+- **Segurança de Base (MbedTLS)**: Payload climático assinado via `HMAC-SHA256` utilizando um `nonce` para proteção contra ataques de *Replay* e adulterações em trânsito.
+- **Blindagem de Privacidade**: Criptografia de ponta a ponta `AES-256-GCM` de todo o payload sensível de geografia/redes Wi-Fi.
+- **Comunicação MQTT**: Auto-reconectividade e pacotes otimizados em `JSON` minificado (`ArduinoJson`).
 
 ---
 
-## 📐 A Geometria da Localização: Trilateração de Múltiplos Sinais (OLS)
+## 📍 Base da Geolocalização
+
+A geolocalização do **Yacutan** não depende de modulos de GPS em hardware, pois falham em ambientes fechados. Ela rastreia e constrói o posicionamento usando os sinais das múltiplas redes Wi-Fi próximas da estação.
+
+### A Geometria: Trilateração de Múltiplos Sinais (OLS)
 
 Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a arquitetura do **Yacutan** utiliza **Trilateração**, baseando-se estritamente na distância estimada entre a estação (ESP32) e os roteadores Wi-Fi conhecidos ao seu redor.
 
@@ -49,9 +53,7 @@ graph TD
     class D1,D2,D3,DN dist;
 ```
 
-Como o hardware envia uma matriz sobredeterminada de dados (de 5 a 15 redes), o backend aplica geometria computacional e álgebra linear para cravar a localização da estação em duas etapas.
-
-### 1. Transformando Potência de Rádio (RSSI) em Distância
+#### 1. Transformando Potência de Rádio (RSSI) em Distância
 Antes de calcular as coordenadas, o sistema converte a força do rádio (RSSI) em uma régua métrica através da **Equação de Perda de Caminho no Espaço Livre (FSPL - Free-Space Path Loss)**:
 
 $$
@@ -60,84 +62,81 @@ $$
 
 Onde:
 *   $d$: Distância estimada até o ponto de acesso (em metros).
-*   $TxPower$: Potência teórica do sinal a exatamente 1 metro do roteador (fixado em torno de `-59 dBm`).
-*   $RSSI$: Indicador de intensidade do sinal capturado pelo ESP32 (ex: `-69 dBm`).
-*   $n$: Expoente de perda do caminho ambiental (fator de atenuação que varia de `2.0` no ar livre a `3.0` dentro de prédios).
+*   $TxPower$: Potência teórica a exatamente 1 metro do roteador (fixado $\approx -59$ dBm).
+*   $RSSI$: Intensidade real capturada pelo ESP32 (ex: `-69 dBm`).
+*   $n$: Fator de atenuação do caminho ambiental (varia de `2.0` no ar livre a `3.0` indoor).
 
----
-
-### 2. O Sistema de Equações Circunferenciais
-Cada roteador $i$ com coordenada geográfica conhecida $(x_i, y_i)$ e distância calculada $d_i$ gera uma equação da circunferência. A posição real da nossa estação $(X, Y)$ deve satisfazer o sistema quadrático simultaneamente:
-
-$$
-\begin{cases} 
-(X - x_1)^2 + (Y - y_1)^2 = d_1^2 \\ 
-(X - x_2)^2 + (Y - y_2)^2 = d_2^2 \\ 
-\vdots \\ 
-(X - x_n)^2 + (Y - y_n)^2 = d_n^2 
-\end{cases}
-$$
-
-Como os obstáculos físicos (paredes, móveis) geram ruídos nas frentes de onda, os círculos nunca se cruzam em um ponto atômico perfeito. Para resolver este conflito com múltiplos sinais ($n > 3$), o algoritmo lineariza o sistema subtraindo a primeira equação de todas as outras, eliminando os termos quadráticos ($X^2$ e $Y^2$).
-
----
-
-### 3. Resolução Matricial por Mínimos Quadrados (Ordinary Least Squares)
-A linearização transforma o problema geométrico em uma equação matricial clássica:
-
-$$
-A \cdot X = B
-$$
-
-Onde $A$ representa a matriz de coeficientes das posições dos roteadores vizinhos, $B$ armazena as diferenças de distância quadráticas, e $X$ é o vetor incógnita contendo $\begin{bmatrix} X \\ Y \end{bmatrix}$ (Latitude e Longitude).
-
-Como a matriz $A$ é retangular (ex: 15 linhas por 2 colunas devido aos 15 sinais coletados), ela não possui inversa direta. O sistema é resolvido aplicando a **Equação Normal dos Mínimos Quadrados (OLS)** para encontrar o ponto geométrico que minimiza globalmente a soma dos erros quadráticos das distâncias:
+#### 2. O Sistema de Equações Circunferenciais e OLS
+O algoritmo gera múltiplas equações ($n > 3$). Para resolver o conflito desses dados, o sistema subtrai uma âncora e lineariza o problema na forma algébrica $A \cdot X = B$.  
+A matriz é resolvida pela **Equação Normal dos Mínimos Quadrados (OLS)**:
 
 $$
 X = (A^T A)^{-1} A^T B
 $$
 
-```python
-import numpy as np
+#### 🧮 Exemplo Prático de Cálculo
+Imagine que a estação Yacutan capte o sinal de $3$ roteadores. Usaremos valores numéricos simples para demonstrar a álgebra da linearização:
+* **Roteador 1 (Âncora):** Coordenadas locais $(x_1=0, y_1=0)$. Distância convertida do sinal de rádio: $d_1 = \sqrt{50} \approx 7.07m$ ($d_1^2 = 50$)
+* **Roteador 2:** Coordenadas locais $(x_2=10, y_2=0)$. Distância convertida: $d_2 = \sqrt{50} \approx 7.07m$ ($d_2^2 = 50$)
+* **Roteador 3:** Coordenadas locais $(x_3=5, y_3=10)$. Distância convertida: $d_3 = 5m$ ($d_3^2 = 25$)
 
-def resolver_trilateracao_ols(roteadores: list, distancias: list) -> np.ndarray:
-    """
-    Executa a regressão linear por Mínimos Quadrados para resolver
-    o sistema sobredeterminado de n circunferências de Wi-Fi.
-    
-    roteadores: Lista de tuplas/arrays com coordenadas conhecidas [(x1, y1), (x2, y2), ...]
-    distancias: Lista com as distâncias calculadas pelo FSPL [d1, d2, ...]
-    """
-    A = []
-    B = []
-    
-    # Roteador 1 é usado como a nossa âncora de subtração para linearização
-    x1, y1 = roteadores[0]
-    d1 = distancias[0]
-    
-    for i in range(1, len(roteadores)):
-        xi, yi = roteadores[i]
-        di = distancias[i]
-        
-        # Montagem das linhas da Matriz A
-        A.append([2 * (xi - x1), 2 * (yi - y1)])
-        
-        # Montagem do Vetor B
-        b_val = (d1**2 - di**2) - (x1**2 - xi**2) - (y1**2 - yi**2)
-        B.append(b_val)
-        
-    A = np.array(A)
-    B = np.array(B)
-    
-    # Aplicação exata da Equação Normal OLS: X = (A^T * A)^-1 * A^T * B
-    coordenadas_otimizadas = np.linalg.inv(A.T @ A) @ A.T @ B
-    return coordenadas_otimizadas # Retorna o ponto [X, Y] (Centróide de Menor Erro)
-```
+**Passo A: Subtraindo a equação da âncora (Linearização)**
+Montamos as linhas da nossa Matriz $A$ observando $2(x_i - x_1)$ e $2(y_i - y_1)$:
+* **Linha R2:** $2(10-0) = 20 \quad | \quad 2(0-0) = 0 \implies \begin{bmatrix} 20 & 0 \end{bmatrix}$
+* **Linha R3:** $2(5-0) = 10 \quad | \quad 2(10-0) = 20 \implies \begin{bmatrix} 10 & 20 \end{bmatrix}$
 
-O resultado dessa projeção vetorial reduz os triângulos de erro gerados pelas interferências de sinal, garantindo que o ecossistema **Yacutan** herde uma exatidão submétrica ou de pouquíssimos metros no mapa final, cravando as coordenadas tridimensionais após o acoplamento do fator altimétrico ($Z$).
+Montamos o Vetor $B$ solucionando para cada roteador a fórmula: $(d_1^2 - d_i^2) - (x_1^2 - x_i^2) - (y_1^2 - y_i^2)$:
+* **Componente R2:** $(50 - 50) - (0 - 100) - (0 - 0) = 0 - (-100) = 100$
+* **Componente R3:** $(50 - 25) - (0 - 25) - (0 - 100) = 25 - (-125) = 150$
+
+**Passo B: Resolvendo o Sistema Algébrico Matricial ($A \cdot X = B$)**
+O sistema linearizado agora fica incrivelmente fácil de enxergar e de ser resolvido algébricamente pelas equações normais:
+
+$$
+\begin{bmatrix} 20 & 0 \\ 10 & 20 \end{bmatrix} \begin{bmatrix} X \\ Y \end{bmatrix} = \begin{bmatrix} 100 \\ 150 \end{bmatrix}
+$$
+
+Extraindo as equações de cima para baixo, solucionamos rapidamente o ponto da estação:
+1. $20X = 100 \implies X = 5$
+2. $10(5) + 20Y = 150 \implies 50 + 20Y = 150 \implies 20Y = 100 \implies Y = 5$
+
+**Conclusão Técnica:** A matemática linear isolou as variáveis e cravou que o hardware da estação Yacutan está perfeitamente nas coordenadas ideais otimizadas em **(X: 5, Y: 5)**.
+
+#### 🏔️ A Terceira Dimensão (Eixo Z)
+
+A trilateração nos garante perfeitamente a footprint de latitude e longitude (posicionamento de $X$ e $Y$). Porém, para cravar o referencial exato no espaço 3D (como descobrir se o hardware está no térreo ou no teto de um prédio), nós terceirizamos o trabalho pesado!
+
+A arquitetura do **Yacutan** é integrada nativamente com a **API do Google (Geolocation / Elevation)**. Assim que o painel recebe o pacote seguro e o footprint de redes $(X, Y)$ é resolvido, o backend bate nos servidores da nuvem do Google e puxa com máxima precisão o eixo $Z$ referente àquela região.
+
+Ao acoplar a resposta da API do Google aos vetores locais do OLS, a geolocalização da estação Yacutan torna-se volumetricamente completa em ambiente virtual.
 
 ---
 
-## 💻 Desenvolvimento
+## 🌡️ Base do Clima
 
-Este projeto foi construído usando o `PlatformIO`. Para compilar, instale a extensão do PlatformIO em seu VSCode ou use a CLI. Você deve configurar as constantes no `env.h` (ignoradas pelo git por motivos de segurança) com as suas chaves MQTT, Wi-Fi e `ENV_SECRET_KEY`.
+*(🚧 Esta seção está em fase de implantação ativa 🚧)*
+
+A base climática é o pilar prático do funcionamento do ESP32. Enquanto o pipeline de integração via Backend ainda está amadurecendo as análises metereológicas preditivas, o próprio firmware já se localizou para captar as principais tendências ambientais por sensores integrados:
+
+- Temperatura Ambiental (°C)
+- Umidade Relativa do Ar (%)
+- Pressão Atmosférica Global
+- Luminosidade Local Base (Lux)
+- Níveis Variáveis de Gás
+- Índice Pluviométrico Variável (Chuva)
+
+O repasse dos dados opera sob o invólucro do HMAC-SHA256 para prevenir interferência man-in-the-middle no barramento MQTT!
+
+---
+
+## 🛠️ Como Rodar (Desenvolvimento)
+
+Este projeto de firmware foi estruturado em volta do ecossistema do **PlatformIO**.
+
+1. Instale a extensão do **PlatformIO** nas bibliotecas do seu VS Code (Visual Studio Code).
+2. Clone esse repositório e deixe as dependências baixarem nativamente.
+3. É **Absolutamente Obrigatório** gerar/modificar o arquivo no diretório `include/env.h`. Este não é rastreado ativamente pelo repositório (via `.gitignore`) por causa da arquitetura de chaves seguras. Você deve alimentá-lo com:
+   * Constantes WiFi.
+   * IPs/Hosts de conexão MQTT.
+   * A chave robusta `ENV_SECRET_KEY` usada na derivação de criptografia de bloco.
+4. Ligue a placa na COM e ordene ao CLI o Flash.
