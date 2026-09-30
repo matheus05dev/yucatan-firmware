@@ -1,7 +1,3 @@
-# Yacutan Firmware (ESP32) 🌦️
-
-## 📖 Sobre o Projeto
-
 Bem-vindo ao repositório de firmware do projeto **Yacutan**, uma solução avançada de monitoramento climático e geolocalização baseada em hardware ESP32.
 
 O firmware é responsável por coletar dados de sensores de ambiente, realizar o escaneamento de redes sem fio para cálculos de localização indoor/outdoor e transmitir tudo de forma excepcionalmente segura via protocolo MQTT.
@@ -81,14 +77,17 @@ Imagine que a estação Yacutan capte o sinal de $3$ roteadores. Usaremos valore
 * **Roteador 3:** Coordenadas locais $(x_3=5, y_3=10)$. Distância convertida: $d_3 = 5m$ ($d_3^2 = 25$)
 
 **Passo A: Subtraindo a equação da âncora (Linearização)**
+
 Montamos as linhas da nossa Matriz $A$ observando $2(x_i - x_1)$ e $2(y_i - y_1)$:
-* **Linha R2:** $2(10-0) = 20 \quad | \quad 2(0-0) = 0 \implies \begin{bmatrix} 20 & 0 \end{bmatrix}$
-* **Linha R3:** $2(5-0) = 10 \quad | \quad 2(10-0) = 20 \implies \begin{bmatrix} 10 & 20 \end{bmatrix}$
 
-Montamos o Vetor $B$ solucionando para cada roteador a fórmula: $(d_1^2 - d_i^2) - (x_1^2 - x_i^2) - (y_1^2 - y_i^2)$:
-* **Componente R2:** $(50 - 50) - (0 - 100) - (0 - 0) = 0 - (-100) = 100$
-* **Componente R3:** $(50 - 25) - (0 - 25) - (0 - 100) = 25 - (-125) = 150$
+* **Linha R2:** $2(10-0) = 20 \quad | \quad 2(0-0) = 0 \implies [20 \quad 0]$
+* **Linha R3:** $2(5-0) = 10 \quad | \quad 2(10-0) = 20 \implies [10 \quad 20]$
 
+Montamos o Vetor $B$ solucionando para cada roteador a fórmula: $(d_1^2 - d_i^2) - (x_1^2 - x_i^2) - (y_1^2 - y_i^2)$
+
+* **Componente R2:** $(50 - 50) - (0 - 100) - (0 - 0) = -(-100) = 100$
+* **Componente R3:** $(50 - 25) - (0 - 25) - (0 - 100) = 25 - (-25) - (-100) = 150$
+  
 **Passo B: Resolvendo o Sistema Algébrico Matricial ($A \cdot X = B$)**
 O sistema linearizado agora fica incrivelmente fácil de enxergar e de ser resolvido algébricamente pelas equações normais:
 
