@@ -39,8 +39,10 @@ void connectWiFi() {
   }
   Serial.println("\n[Wi-Fi Conectado!] IP: " + WiFi.localIP().toString());
 
-  configTime(-3 * 3600, 0, "pool.ntp.org",
-             "time.nist.gov"); // Fuso GMT-3 (Brasil)
+  configTime(0, 0, "pool.ntp.org",
+             "time.nist.gov"); // UTC para o Nonce
+  setenv("TZ", "BRT3", 1);
+  tzset();
   Serial.print("Sincronizando relogio via NTP");
   time_t now = time(nullptr);
   while (now < 24 * 3600) {
