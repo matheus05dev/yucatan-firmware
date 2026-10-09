@@ -15,6 +15,40 @@ O firmware é responsável por coletar dados de sensores de ambiente, realizar o
 
 A geolocalização do **Yacutan** não depende de modulos de GPS em hardware, pois falham em ambientes fechados. Ela rastreia e constrói o posicionamento usando os sinais das múltiplas redes Wi-Fi próximas da estação.
 
+### Otimização Computacional: Filtro Espacial O(N log K) no Bare-Metal
+
+Em ambientes altamente adensados (como laboratórios e corredores corporativos), um único escaneamento do ESP32 detecta centenas de redes Wi-Fi. Muitas delas são "redes gêmeas" oriundas de um mesmo equipamento físico propagando bandas concorrentes (2.4GHz / 5GHz) ou SSIDs virtuais. Repassar dados poluídos como estes empurra dramaticamente o erro geométrico (GDOP).
+
+Para combater o ruído e extrair coordenadas puras poupando a bateria, a arquitetura do firmware ataca na raiz utilizando um **Filtro Espacial via Min-Heap Top-10**:
+* **Deduplicação Mac-Level (OSI)**: Cruza a casca estrutural dos endereços lógicos (OUI) corporativos (`0xFD` bitmask Cisco/Aruba) e residenciais. Fazendo isso iterando nativamente via ponteiros de bytes em C++, o radar detecta nós clones. Assegurar roteadores físicos *distintos* no raio garante perfeitamente a variação correta dos vetores para as equações matemáticas do backend.
+* **Min-Heap na Memória Stack e O(N log K)**: Em um ambiente superpovoado típico adotado como base de cenário crítico (ex: *os blocos de laboratórios do campus da UNIP*), o radar do ESP32 alcança facilmente um baseline de $N = 200$ redes simultâneas. 
+  * Se implementássemos ordenação força bruta padrão de C (como o *Bubble Sort*), estaríamos condenando o firmware ao pior caso matemático de $O(N^2)$. Seriam gerados ciclos absurdos de $40.000$ iterações consecutivas penduradas apenas organizando o lixo de RF, esgotando bateria e arriscando travar o Kernel do FreeRTOS.
+  * Mesmo usando algoritmos robustos de divisão e conquista com caso médio estrutural $O(N \log N)$ (como o venerável **Quicksort** e o estável **Mergesort**), o processador do ESP32 seria forçado a operar recursão e fazer centenas de aproximações organizando perfeitamente todas as $190$ redes lixo da cauda menos intensa, apenas para cortarmos as top $K=10$. Um desperdício brutal de clico de máquina inútil.
+  * **A Resposta Algorítmica**: Transformamos essa necessidade no uso prístino da **Estrutura de Fila de Prioridade (Min-Heap) Inline**. Criamos um Array cravado limitando a Heap aos primeiros $K=10$ espaços fixamente instanciados no Stack (exatos 740 bytes inquebráveis de RAM pura sem fragmentação). Isso reduz brutalmente o Big-O para assustadores **$O(N \log K)$**. Num cenário denso ($N=200$, $K=10$), despencamos as operações matemáticas do chip de 40.000 para margens risíveis de apenas $\sim 660$ passos da árvore! Fechamos executando um minúsculo **Heap Sort** ao final unicamente em cima dos 10 baldes sobreviventes para espelhá-los decrescentemente no JSON para a API do Google. Máxima agilidade no menor hardware possível!
+
+```mermaid
+graph LR
+    subgraph Sort Tradicional [Sort Força Bruta O N log N]
+        A[Lê 200 Redes] --> B(Ordena Perfeitamente 1 a 200)
+        B --> C[Desperdício Recursal de CPU]
+        C --> D{Corta Posições 11 a 200}
+        D --> E((Top 10))
+    end
+
+    subgraph Arquitetura Atual [Arquitetura Min-Heap O N log 10]
+        F[Lê 200 Redes na Varrida] --> G(Mantém Array Fixo de 10 Nódulos)
+        G --> H{Sinal Novo > Pior dentre os Top 10?}
+        H -- Sim --> I["Substitui o Pior (Raiz)"]
+        H -- Não --> J[Descarta Instantaneamente O 1]
+        I --> K(Min-Heapify Down)
+        K -. "O log 10 = ~3 iterações" .-> L((Top 10 Filtrado))
+        J -.-> L
+    end
+    
+    style E fill:#ef4444,stroke:#fff,color:#fff
+    style L fill:#10b981,stroke:#fff,color:#fff
+```
+
 ### A Geometria: Trilateração de Múltiplos Sinais (OLS)
 
 Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a arquitetura do **Yacutan** utiliza **Trilateração**, baseando-se estritamente na distância estimada entre a estação (ESP32) e os roteadores Wi-Fi conhecidos ao seu redor.
