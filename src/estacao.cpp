@@ -251,29 +251,127 @@ void loop() {
 
         JsonArray redes_wifi = doc_loc["redes_wifi"].to<JsonArray>();
 
-        String bssids_vistos = "";
-        int redes_adicionadas = 0;
+        uint8_t macs_salvos[64][6];
+        int32_t rssi_salvos[64];
+        int aps_count = 0;
 
         for (int i = 0; i < numRotas; ++i) {
-          String bssid_atual = WiFi.BSSIDstr(i);
+          uint8_t *m1 = WiFi.BSSID(i);
+          int32_t rssi_atual = WiFi.RSSI(i);
 
-          // Ignora BSSIDs duplicados/gêmeos retornado pelo hardware
-          if (bssids_vistos.indexOf(bssid_atual) == -1) {
-            bssids_vistos += bssid_atual + "|";
+          bool is_clone_virtual = false;
+          for (int j = 0; j < aps_count; j++) {
+            uint8_t *m2 = macs_salvos[j];
 
-            JsonObject roteador = redes_wifi.add<JsonObject>();
-            roteador["macAddress"] = bssid_atual;
-            roteador["signalStrength"] = WiFi.RSSI(i);
+            // Regra A: ISP/Residencial Comum (5 primeiros octetos batem)
+            bool regra_residencial =
+                (m1[0] == m2[0] && m1[1] == m2[1] && m1[2] == m2[2] &&
+                 m1[3] == m2[3] && m1[4] == m2[4]);
 
-            redes_adicionadas++;
-            if (redes_adicionadas >= 10) {
-              break; // Capacidade limite da matriz geoloc
+            // Regra B: Enterprise APs (Cisco/Aruba)
+            bool regra_enterprise =
+                ((m1[0] & 0xFD) == (m2[0] & 0xFD) && m1[1] == m2[1] &&
+                 m1[2] == m2[2] && m1[4] == m2[4] && m1[5] == m2[5]);
+
+            if (regra_residencial || regra_enterprise) {
+              is_clone_virtual = true;
+              // Igual ao Python: Se o sinal atual for mais forte, atualiza
+              if (rssi_atual > rssi_salvos[j]) {
+                memcpy(macs_salvos[j], m1, 6);
+                rssi_salvos[j] = rssi_atual;
+              }
+              break;
             }
+          }
+
+          if (!is_clone_virtual && aps_count < 64) {
+            memcpy(macs_salvos[aps_count], m1, 6);
+            rssi_salvos[aps_count] = rssi_atual;
+            aps_count++;
           }
         }
 
-        Serial.print("✅ Redes únicas coletadas com sucesso: ");
-        Serial.println(redes_adicionadas);
+        // Extração dos Top 10 utilizando Min-Heap fixa na Stack O(N log K)
+        int top_n = (aps_count < 10) ? aps_count : 10;
+        int32_t heap_rssi[10];
+        uint8_t heap_macs[10][6];
+
+        for (int i = 0; i < top_n; i++) {
+          heap_rssi[i] = rssi_salvos[i];
+          memcpy(heap_macs[i], macs_salvos[i], 6);
+        }
+
+        auto heapify = [&](int n, int i) {
+          while (true) {
+            int menor = i;
+            int esq = 2 * i + 1;
+            int dir = 2 * i + 2;
+
+            if (esq < n && heap_rssi[esq] < heap_rssi[menor])
+              menor = esq;
+            if (dir < n && heap_rssi[dir] < heap_rssi[menor])
+              menor = dir;
+
+            if (menor == i)
+              break;
+
+            int32_t temp_r = heap_rssi[i];
+            heap_rssi[i] = heap_rssi[menor];
+            heap_rssi[menor] = temp_r;
+
+            uint8_t temp_m[6];
+            memcpy(temp_m, heap_macs[i], 6);
+            memcpy(heap_macs[i], heap_macs[menor], 6);
+            memcpy(heap_macs[menor], temp_m, 6);
+
+            i = menor;
+          }
+        };
+
+        // Constrói o Min-Heap inicial (Build-Heap O(K))
+        for (int i = top_n / 2 - 1; i >= 0; i--) {
+          heapify(top_n, i);
+        }
+
+        // Seleciona os Top K processando o restante do array O((N-K) log K)
+        for (int i = top_n; i < aps_count; i++) {
+          if (rssi_salvos[i] >
+              heap_rssi[0]) { // Compara com o pior dos melhores (raiz)
+            heap_rssi[0] = rssi_salvos[i];
+            memcpy(heap_macs[0], macs_salvos[i], 6);
+            heapify(top_n, 0); // Afunda a nova raiz
+          }
+        }
+
+        // Heap Sort: Extrai de trás pra frente garantindo ordem do Mais Forte
+        // pro Mais Fraco
+        for (int i = top_n - 1; i >= 0; i--) {
+          int32_t temp_r = heap_rssi[0];
+          heap_rssi[0] = heap_rssi[i];
+          heap_rssi[i] = temp_r;
+
+          uint8_t temp_m[6];
+          memcpy(temp_m, heap_macs[0], 6);
+          memcpy(heap_macs[0], heap_macs[i], 6);
+          memcpy(heap_macs[i], temp_m, 6);
+
+          heapify(i, 0);
+        }
+
+        for (int k = 0; k < top_n; k++) {
+          char macStr[18];
+          snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
+                   heap_macs[k][0], heap_macs[k][1], heap_macs[k][2],
+                   heap_macs[k][3], heap_macs[k][4], heap_macs[k][5]);
+
+          JsonObject roteador = redes_wifi.add<JsonObject>();
+          roteador["macAddress"] = String(macStr);
+          roteador["signalStrength"] = heap_rssi[k];
+        }
+
+        Serial.print(
+            "✅ Redes únicas coletadas (Top 10 via Min-Heap O(N log K)): ");
+        Serial.println(top_n);
 
         String plainLoc;
         serializeJson(doc_loc, plainLoc);
