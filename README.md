@@ -1,4 +1,4 @@
-Bem-vindo ao repositório de firmware do projeto **Yacutan**, uma solução avançada de monitoramento climático e geolocalização baseada em hardware ESP32.
+Bem-vindo ao repositório de firmware do projeto **Yucatan**, uma solução avançada de monitoramento climático e geolocalização baseada em hardware ESP32.
 
 O firmware é responsável por coletar dados de sensores de ambiente, realizar o escaneamento de redes sem fio para cálculos de localização indoor/outdoor e transmitir tudo de forma excepcionalmente segura via protocolo MQTT.
 
@@ -13,7 +13,7 @@ O firmware é responsável por coletar dados de sensores de ambiente, realizar o
 
 ## 📍 Base da Geolocalização
 
-A geolocalização do **Yacutan** não depende de modulos de GPS em hardware, pois falham em ambientes fechados. Ela rastreia e constrói o posicionamento usando os sinais das múltiplas redes Wi-Fi próximas da estação.
+A geolocalização do **Yucatan** não depende de modulos de GPS em hardware, pois falham em ambientes fechados. Ela rastreia e constrói o posicionamento usando os sinais das múltiplas redes Wi-Fi próximas da estação.
 
 ### Otimização Computacional: Filtro Espacial O(N log K) no Bare-Metal
 
@@ -51,7 +51,7 @@ graph LR
 
 ### A Geometria: Trilateração de Múltiplos Sinais (OLS)
 
-Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a arquitetura do **Yacutan** utiliza **Trilateração**, baseando-se estritamente na distância estimada entre a estação (ESP32) e os roteadores Wi-Fi conhecidos ao seu redor.
+Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a arquitetura do **Yucatan** utiliza **Trilateração**, baseando-se estritamente na distância estimada entre a estação (ESP32) e os roteadores Wi-Fi conhecidos ao seu redor.
 
 ```mermaid
 graph TD
