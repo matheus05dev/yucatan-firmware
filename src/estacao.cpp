@@ -256,6 +256,8 @@ void loop() {
         int aps_count = 0;
 
         for (int i = 0; i < numRotas; ++i) {
+          if (aps_count >= 64) break; // Trava de complexidade: atinge capacidade maxima sem desperdicio de CPU
+
           uint8_t *m1 = WiFi.BSSID(i);
           int32_t rssi_atual = WiFi.RSSI(i);
 
