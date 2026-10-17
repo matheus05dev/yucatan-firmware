@@ -29,7 +29,7 @@ Propriedades geométricas fundamentais dessa modelagem:
 ### 1.3. O Desafio em Ambientes Densos (UNIP)
 Em ambientes como laboratórios e corredores universitários, uma única varredura `WiFi.scanNetworks()` detecta facilmente $N \in [100, 200]$ redes Wi-Fi simultâneas. Muitas delas são **"redes gêmeas"** oriundas da mesma antena física transmitindo bandas concorrentes (`2.4 GHz` / `5 GHz`) ou múltiplos SSIDs virtuais (`eduroam`, `visitantes`).
 * **Colapso Vetorial**: Clones físicos possuem exatamente a mesma posição $\vec{r}_1 = \vec{r}_2$, gerando **vetores perfeitamente paralelos/colineares** ($\Delta\theta = 0^\circ$) e destruindo a matriz de trilateração.
-* **Exaustão de Hardware**: Ordenar 200 vetores por força bruta ($O(N^2)$) ou alocar listas dinâmicas fragmenta os `520 KB` de SRAM do microcontrolador.
+* **Exaustão de Hardware**: Ordenar 200 vetores por força bruta ($$O(N^2)$$) ou alocar listas dinâmicas fragmenta os `520 KB` de SRAM do microcontrolador.
 * **A Estrutura de Dados Aplicada**: A **Min-Heap estática na Stack** atua como uma **Árvore Binária de Prioridade** que recebe as arestas desse dígrafo estrela e seleciona apenas os $K = 10$ vetores de menor norma espacial (maior potência $RSSI$).
 
 ---
