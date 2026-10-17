@@ -91,7 +91,7 @@ Essa trava determinística (`if (aps_count >= 64) break;`) cumpre duas funções
 
 ---
 
-## 🌲 3. Filtro Espacial via Min-Heap Fixa na Stack ($O(N_{\text{únicos}} \log K)$)
+## 🌲 3. Filtro Espacial via Min-Heap Fixa na Stack (O(N_unicos · log K))
 
 A trava de **`64` redes únicas** aplicada na Seção 2 altera completamente o fluxo e o custo computacional da Seção 3 quando o ambiente possui $200$ redes Wi-Fi simultâneas:
 
@@ -135,7 +135,7 @@ flowchart TD
 ### Invariante Formal da Árvore Binária e Contabilidade de Memória:
 Para todo nó pai $i \in [0, \lfloor K/2 \rfloor - 1]$, seus filhos esquerdo ($2i + 1$) e direito ($2i + 2$) obedecem à invariante:
 
-$$\forall i \in \left[0, \left\lfloor\frac{K}{2}\right\rfloor - 1\right], \quad (\text{heap\_rssi}[i] \le \text{heap\_rssi}[2i + 1]) \land (\text{heap\_rssi}[i] \le \text{heap\_rssi}[2i + 2])$$
+$$\forall i \in \left[0, \left\lfloor\frac{K}{2}\right\rfloor - 1\right], \quad (\text{heapRSSI}[i] \le \text{heapRSSI}[2i + 1]) \land (\text{heapRSSI}[i] \le \text{heapRSSI}[2i + 2])$$
 
 Ao final da coleta, um **Heap Sort In-Place** (Linhas 350–361) ordena os 10 sobreviventes decrescentemente (do sinal mais forte para o mais fraco) para envio cifrado à API.
 * **Memória Total Alocada na Stack (`740 bytes`)**: `macs_salvos[64][6]` ($384\text{ B}$) + `rssi_salvos[64]` ($256\text{ B}$) + `heap_macs[10][6]` ($60\text{ B}$) + `heap_rssi[10]` ($40\text{ B}$).
