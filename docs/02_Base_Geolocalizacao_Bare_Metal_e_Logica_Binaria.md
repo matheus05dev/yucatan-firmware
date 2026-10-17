@@ -2,7 +2,7 @@
 
 Este documento consolida toda a **Base da Geolocalização** do firmware ([`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L243-L377)). A geolocalização do **Yucatan** não depende de módulos GPS em hardware (que falham em ambientes internos/cobertos), mas constrói o posicionamento a partir dos sinais das múltiplas redes Wi-Fi próximas à estação.
 
-Aqui detalhamos tanto a **otimização bare-metal na memória Stack** (Deduplicação Bitwise e Min-Heap $O(N \log K)$) quanto a **geometria analítica de Trilateração (FSPL, OLS, GDOP e Eixo $Z$)** que fundamenta a coleta.
+Aqui detalhamos tanto a **otimização bare-metal na memória Stack** (Deduplicação Bitwise e Min-Heap $$O(N \log K)$$) quanto a **geometria analítica de Trilateração (FSPL, OLS, GDOP e Eixo $Z$)** que fundamenta a coleta.
 
 ---
 
@@ -91,12 +91,12 @@ Essa trava determinística (`if (aps_count >= 64) break;`) cumpre duas funções
 
 ---
 
-## 🌲 3. Filtro Espacial via Min-Heap Fixa na Stack (O(N_unicos · log K))
+## 🌲 3. Filtro Espacial via Min-Heap Fixa na Stack ($$O(N unicos · log K)$$)
 
 A trava de **`64` redes únicas** aplicada na Seção 2 altera completamente o fluxo e o custo computacional da Seção 3 quando o ambiente possui $200$ redes Wi-Fi simultâneas:
 
 * **Abordagem Tradicional Sem Filtro Pré-Heap ($N_{\text{bruto}} = 200$)**:
-  * Um **Bubble Sort** ($O(N^2)$) sobre as 200 redes brutas exigiria $40.000$ iterações ordenando clones e ruído de RF.
+  * Um **Bubble Sort** ($$O(N^2)$$) sobre as 200 redes brutas exigiria $40.000$ iterações ordenando clones e ruído de RF.
   * Mesmo uma Min-Heap ligada diretamente às 200 redes brutas teria que processar $200$ inserções ($\sim 660$ operações) e ainda correria o risco de preencher o Top-10 com BSSIDs gêmeos da mesma antena.
 * **Fluxo Real no Firmware (`64` Cap $\to$ Min-Heap de `10` Nós)**:
   1. **Barragem na Seção 2**: Das $200$ redes brutas captadas por `WiFi.scanNetworks()`, as redes gêmeas (`2.4`/`5 GHz` e SSIDs virtuais) são colapsadas no mesmo slot e a leitura para imediatamente ao atingir **`aps_count = 64` roteadores físicos distintos**. As redes excedentes do buffer de 200 nem sequer consomem ciclos de ordenação.
