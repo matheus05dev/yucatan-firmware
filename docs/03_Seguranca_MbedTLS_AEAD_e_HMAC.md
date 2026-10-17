@@ -24,7 +24,7 @@ A cada ciclo de leitura (`10s`), o firmware constrói uma string canônica delim
 ```
 
 ### Formulação Matemática (RFC 2104):
-Dado o segredo compartilhado $K = \text{ENV\_SECRET\_KEY}$ e a mensagem $M = \text{textoBaseMqtt}$:
+Dado o segredo compartilhado $K$ (`ENV_SECRET_KEY`) e a mensagem $M$ (`textoBaseMqtt`):
 
 $$\text{HMAC}_K(M) = \text{SHA-256}\Big((K' \oplus \text{opad}) \;\parallel\; \text{SHA-256}\big((K' \oplus \text{ipad}) \;\parallel\; M\big)\Big)$$
 
