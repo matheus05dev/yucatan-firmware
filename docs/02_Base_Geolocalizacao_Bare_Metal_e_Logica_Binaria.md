@@ -68,7 +68,7 @@ Para neutralizar a inversão do bit `b1` sem alterar os demais 7 bits do octeto,
 
 Assim, a proposição formal $R_{\text{enterprise}}$ em C++ é:
 
-$$R_{\text{enterprise}} \iff ((m_1[0] \land \text{0xFD}) = (m_2[0] \land \text{0xFD})) \land (m_1[1]=m_2[1]) \land (m_1[2]=m_2[2]) \land (m_1[4]=m_2[4]) \land (m_1[5]=m_2[5])$$
+$$R_{\text{enterprise}} \iff ((m_1[0] \land \text{0xFD}) = (m_2[0] \land \text{0xFD})) \land (m_1[1]=m_2[1]) \land (m_1[2]=m_2[2]) \land (m_1[3]=m_2[3]) \land (m_1[4]=m_2[4]) \land (m_1[5]=m_2[5])$$
 
 * **Fusão por Maior Potência (Sem Filtro de Kalman)**: Quando `regra_residencial || regra_enterprise` é verdadeiro, o código preserva apenas o sinal mais forte (`if (rssi_atual > rssi_salvos[j])`), sem média móvel nem Filtro de Kalman (já que o scan ocorre uma única vez no boot e misturar `-58 dBm` de `2.4 GHz` com `-72 dBm` de `5 GHz` corromperia o raio FSPL).
 

@@ -243,9 +243,20 @@ void loop() {
     if (loopCounter == 1) {
       Serial.println(
           "\n🔎 Escaneando redes locais para Triangulacao Segura...");
-      int numRotas = WiFi.scanNetworks();
+      // scanNetworks(async=false, show_hidden=true, passive=false, max_ms_per_chan=300)
+      // - show_hidden=true: captura APs corporativos com SSID oculto (comuns em campi como UNIP)
+      // - max_ms_per_chan=300ms: dwell time estendido garantindo 2 a 3 janelas de beacon (TBTT 102.4ms)
+      int numRotas = WiFi.scanNetworks(false, true, false, 300);
 
       if (numRotas > 0) {
+        Serial.printf("\n📡 [RAW SCAN] Total de redes detectadas antes da deduplicacao: %d\n", numRotas);
+        Serial.println("----------------------------------------------------------------------");
+        for (int i = 0; i < numRotas; i++) {
+          Serial.printf("  [%02d] BSSID: %s | RSSI: %4d dBm | Ch: %2d | SSID: %s\n",
+                        i + 1, WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i), WiFi.SSID(i).c_str());
+        }
+        Serial.println("----------------------------------------------------------------------\n");
+
         JsonDocument doc_loc;
         doc_loc["station_id"] = station_id;
 
@@ -271,13 +282,19 @@ void loop() {
                  m1[3] == m2[3] && m1[4] == m2[4]);
 
             // Regra B: Enterprise APs (Cisco/Aruba)
+            // Primeiro octeto ignora o bit U/L (0x02) com a mascara 0xFD; octetos 1 a 5 batem estritamente
             bool regra_enterprise =
                 ((m1[0] & 0xFD) == (m2[0] & 0xFD) && m1[1] == m2[1] &&
-                 m1[2] == m2[2] && m1[4] == m2[4] && m1[5] == m2[5]);
+                 m1[2] == m2[2] && m1[3] == m2[3] && m1[4] == m2[4] &&
+                 m1[5] == m2[5]);
 
             if (regra_residencial || regra_enterprise) {
               is_clone_virtual = true;
-              // Igual ao Python: Se o sinal atual for mais forte, atualiza
+              Serial.printf("  ⚠️ Clone Filtrado: %s (\"%s\", %d dBm) colidiu via [%s] com %02X:%02X:%02X:%02X:%02X:%02X (%d dBm)\n",
+                            WiFi.BSSIDstr(i).c_str(), WiFi.SSID(i).c_str(), rssi_atual,
+                            regra_residencial ? "Regra Residencial" : "Regra Enterprise",
+                            m2[0], m2[1], m2[2], m2[3], m2[4], m2[5], rssi_salvos[j]);
+              // Se o sinal atual for mais forte, atualiza
               if (rssi_atual > rssi_salvos[j]) {
                 memcpy(macs_salvos[j], m1, 6);
                 rssi_salvos[j] = rssi_atual;
@@ -292,6 +309,9 @@ void loop() {
             aps_count++;
           }
         }
+
+        Serial.printf("\n📊 Deduplicacao concluida: %d redes unicas mantidas (de %d brutas, %d descartadas como clones virtuais)\n\n",
+                      aps_count, numRotas, numRotas - aps_count);
 
         // Extração dos Top 10 utilizando Min-Heap fixa na Stack O(N log K)
         int top_n = (aps_count < 10) ? aps_count : 10;
@@ -360,6 +380,7 @@ void loop() {
           heapify(i, 0);
         }
 
+        Serial.println("--- [TOP 10 SELECIONADO P/ GEOLOCALIZACAO] ---");
         for (int k = 0; k < top_n; k++) {
           char macStr[18];
           snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X",
@@ -369,10 +390,13 @@ void loop() {
           JsonObject roteador = redes_wifi.add<JsonObject>();
           roteador["macAddress"] = String(macStr);
           roteador["signalStrength"] = heap_rssi[k];
+
+          Serial.printf("  #%02d | MAC: %s | RSSI: %4d dBm\n", k + 1, macStr, heap_rssi[k]);
         }
+        Serial.println("----------------------------------------------");
 
         Serial.print(
-            "✅ Redes únicas coletadas (Top 10 via Min-Heap O(N log K)): ");
+            "✅ Redes unicas enviadas no payload (Top 10 via Min-Heap O(N log K)): ");
         Serial.println(top_n);
 
         String plainLoc;
