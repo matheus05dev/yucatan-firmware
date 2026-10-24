@@ -181,6 +181,56 @@ void encryptAESGCM(String payload, String &out_iv, String &out_tag,
   mbedtls_gcm_free(&ctx);
 }
 
+// Estrutura e funções de diagnóstico e medição de memória RAM
+struct RamStats {
+  uint32_t heapTotal;
+  uint32_t heapLivre;
+  uint32_t minHeapHistorico;
+  uint32_t maiorBloco;
+  float fragmentacao;
+  uint32_t stackLivre;
+};
+
+RamStats obterEstatisticasRAM() {
+  RamStats s;
+  s.heapTotal = ESP.getHeapSize();
+  s.heapLivre = ESP.getFreeHeap();
+  s.minHeapHistorico = ESP.getMinFreeHeap();
+  s.maiorBloco = ESP.getMaxAllocHeap();
+  s.fragmentacao = (s.heapLivre > 0)
+                       ? (100.0f - ((float)s.maiorBloco * 100.0f / (float)s.heapLivre))
+                       : 0.0f;
+  s.stackLivre = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+  return s;
+}
+
+void imprimirDiagnosticoRAM(const char *contexto = nullptr) {
+  RamStats s = obterEstatisticasRAM();
+
+  Serial.println(F("\n┌──────────────────────────── [DIAGNÓSTICO DE RAM] ────────────────────────────┐"));
+  if (contexto) {
+    Serial.printf("│ Contexto:           %-56s │\n", contexto);
+    Serial.println(F("├──────────────────────────────────────────────────────────────────────────────┤"));
+  }
+  Serial.printf("│ Heap Total:         %7u bytes (%3u KB)                                     │\n",
+                s.heapTotal, s.heapTotal / 1024);
+  Serial.printf("│ Heap Livre Atual:   %7u bytes (%3u KB) [%.1f%% livre]                         │\n",
+                s.heapLivre, s.heapLivre / 1024, ((float)s.heapLivre * 100.0f / (float)s.heapTotal));
+  Serial.printf("│ Menor Heap (Pico):  %7u bytes (%3u KB) [Pior momento desde o boot]         │\n",
+                s.minHeapHistorico, s.minHeapHistorico / 1024);
+  Serial.printf("│ Maior Bloco Heap:   %7u bytes (%3u KB)                                     │\n",
+                s.maiorBloco, s.maiorBloco / 1024);
+  Serial.printf("│ Fragmentação Heap:  %6.2f %%                                                   │\n",
+                s.fragmentacao);
+  Serial.printf("│ Stack Livre (Task): %7u bytes (%3u KB)                                     │\n",
+                s.stackLivre, s.stackLivre / 1024);
+  if (psramFound()) {
+    Serial.printf("│ PSRAM Livre:        %7u / %7u bytes                                  │\n",
+                  ESP.getFreePsram(), ESP.getPsramSize());
+  }
+  Serial.println(F("└──────────────────────────────────────────────────────────────────────────────┘\n"));
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -200,6 +250,8 @@ void setup() {
 
   client.setServer(mqtt_server, mqtt_port);
   client.setBufferSize(4096);
+
+  imprimirDiagnosticoRAM("Pós-Setup e Inicialização");
 }
 
 void loop() {
@@ -241,6 +293,7 @@ void loop() {
 
     // 2. Escaneamento Condicional e Criptografia AES-GCM
     if (loopCounter == 1) {
+      imprimirDiagnosticoRAM("Antes do Scan Wi-Fi");
       Serial.println(
           "\n🔎 Escaneando redes locais para Triangulacao Segura...");
       // scanNetworks(async=false, show_hidden=true, passive=false, max_ms_per_chan=300)
@@ -425,6 +478,7 @@ void loop() {
         }
       }
       WiFi.scanDelete();
+      imprimirDiagnosticoRAM("Pós-Scan Wi-Fi e Criptografia AES");
     }
 
     // 3. Autenticacao de Segurança (HMAC-SHA256 Completo para Telemetria)
@@ -456,6 +510,16 @@ void loop() {
       Serial.println("[OK] Publicado Payload Seguro (RNG Nonce + Full HMAC)");
     } else {
       Serial.println("[ERRO] MQTT Negou o pacote.");
+    }
+
+    // 5. Telemetria e Monitoramento de Memória RAM (Heap, Pico e Fragmentação)
+    Serial.printf("🧠 [RAM] Heap Livre: %7u B (~%3u KB) | Mín Histórico: %7u B | Maior Bloco: %7u B\n\n",
+                  ESP.getFreeHeap(), ESP.getFreeHeap() / 1024,
+                  ESP.getMinFreeHeap(), ESP.getMaxAllocHeap());
+
+    // A cada 30 ciclos (~5 minutos), exibe a tabela completa de saúde da memória
+    if (loopCounter % 30 == 0) {
+      imprimirDiagnosticoRAM("Checkup Periódico (Loop)");
     }
   }
 }
