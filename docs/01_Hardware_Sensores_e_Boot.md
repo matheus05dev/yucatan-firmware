@@ -85,7 +85,7 @@ No pacote publicado em `estacao/{UUID}/dados`, o firmware empacota 6 variáveis 
 | :--- | :--- | :--- | :--- | :---: |
 | `temperatura` | `int` / `float` | Temperatura do ar | DHT22 / BMP280 | `-40.0` a `60.0 °C` |
 | `umidade` | `int` / `float` | Umidade relativa | DHT22 | `0.0` a `100.0 %` |
-| `luz_pct` | `int` | Luminosidade relativa | LDR (Divisor no ADC 12-bit) | `0` a `100 %` |
+| `luz_pct` | `int` | Luminosidade relativa | Módulo LDR 3 pinos (LM393 `DO`/`D0`, Active-Low) | `0` a `100 %` |
 | `pressao` | `int` | Pressão barométrica | BMP280 (I2C) / Potenciômetro | `300` a `1200 hPa` |
 | `gas` | `int` | Resistência de gases | MQ-135 | `0` a `50000 Ω` |
 | `chuva_mm` | `int` / `float` | Precipitação acumulada | Célula de Carga HX711 (5kg) | `0.0` a `500.0 mm` |
