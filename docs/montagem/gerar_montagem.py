@@ -9,6 +9,19 @@ Produz (nesta mesma pasta):
 Tudo é desenhado por coordenadas reais da protoboard MB-102 (830 pontos):
 63 colunas, linhas a-e / f-j, trilho superior (+5V / GND) e inferior (+3V3 / GND).
 
+Arquitetura de Sensores:
+  - ESP32 DevKit V1 (30 pinos)
+  - Barômetro/Termômetro: BMP280 (I2C: GPIO21/22 em 3,3V)
+  - Termohigrômetro: DHT22 (1-Wire: GPIO17 com pull-up 10k em 3,3V)
+  - Sensor de Luz: Módulo LDR Digital LM393 (Active-Low D0: GPIO34 em 3,3V)
+  - Sensor de Qualidade do Ar: MQ-135 (5V no aquecedor + divisor 10k/20k para GPIO35)
+  - Pluviômetro: Caçamba Basculante com Reed Switch (GPIO16 com INPUT_PULLUP e GND)
+
+Regra de Coerência de Malha:
+  - Todo sensor em 3,3V consome do trilho inferior (+3V3) e retorna no trilho inferior (GND).
+  - O sensor de 5V (MQ-135) consome do trilho superior (+5V) e retorna no trilho superior (GND).
+  - Não há passagem de corrente entre trilhos opostos!
+
 Uso:  python gerar_montagem.py
 """
 from __future__ import annotations
@@ -23,7 +36,7 @@ OUT = Path(__file__).resolve().parent
 # =============================================================================
 P = 20                      # pitch (2,54 mm) em px
 X0, Y0 = 160, 320           # origem: coluna 1 / linha "a"
-W, H = 1760, 900            # canvas da vista de protoboard
+W, H = 1760, 920            # canvas da vista de protoboard
 
 ROW = {"tp": -3, "tn": -2, "a": 0, "b": 1, "c": 2, "d": 3, "e": 4,
        "f": 7, "g": 8, "h": 9, "i": 10, "j": 11, "bp": 13, "bn": 14}
@@ -49,7 +62,7 @@ def hole(ref: str) -> tuple[float, float]:
 C = {
     "5v": "#e53935", "3v3": "#fb8c00", "gnd": "#212121",
     "scl": "#fdd835", "sda": "#43a047", "dht": "#eceff1",
-    "ldr": "#ffb300", "mq": "#1e88e5", "dt": "#8e24aa", "sck": "#00acc1",
+    "ldr": "#ffb300", "mq": "#1e88e5", "reed": "#00e5ff",
 }
 
 # =============================================================================
@@ -172,8 +185,8 @@ def draw_breadboard() -> str:
         s.append(txt(X(1) - 1.0 * P, Y(r) + 3, r, 9, "#8d877b"))
         s.append(txt(X(63) + 1.0 * P, Y(r) + 3, r, 9, "#8d877b"))
     # rótulos externos dos trilhos
-    lab = [("tp", "+5V  (VIN)", C["5v"]), ("tn", "GND", "#90a4ae"),
-           ("bp", "+3V3", C["3v3"]), ("bn", "GND", "#90a4ae")]
+    lab = [("tp", "+5V  (VIN)", C["5v"]), ("tn", "GND (5V)", "#90a4ae"),
+           ("bp", "+3V3", C["3v3"]), ("bn", "GND (3V3)", "#90a4ae")]
     for r, t, col in lab:
         s.append(txt(bx1 - 8, Y(r) + 4, t, 11, col, anchor="end", weight="700"))
     return "".join(s)
@@ -182,7 +195,7 @@ def draw_breadboard() -> str:
 def draw_esp32() -> str:
     top = ["VIN", "GND", "D13", "D12", "D14", "D27", "D26", "D25", "D33", "D32", "D35", "D34", "VN", "VP", "EN"]
     bot = ["3V3", "GND", "D15", "D2", "D4", "RX2", "TX2", "D5", "D18", "D19", "D21", "RX0", "TX0", "D22", "D23"]
-    used = {"VIN", "GND", "D35", "D34", "3V3", "D4", "RX2", "TX2", "D21", "D22"}
+    used = {"VIN", "GND", "D35", "D34", "3V3", "RX2", "TX2", "D21", "D22"}
     x1, x2 = X(3) - 3.6 * P, X(17) + 2.6 * P
     y1, y2 = Y("b") - 0.62 * P, Y("i") + 0.62 * P
     s = ['<g class="part" data-step="1"><title>ESP32 DevKit V1 (30 pinos) — colunas 3 a 17, pinos nas linhas b e i</title>']
@@ -194,7 +207,7 @@ def draw_esp32() -> str:
     # PCB
     s.append(f'<rect x="{x1+3}" y="{y1+4}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#000" opacity=".35"/>')
     s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#161616" stroke="#3a3a3a"/>')
-    # módulo WROOM (blindagem + antena)
+    # módulo WROOM
     mx1, mx2 = X(8.2), X(17) + 2.2 * P
     s.append(f'<rect x="{mx1}" y="{Y(1.75)}" width="{mx2-mx1}" height="{Y(9.25)-Y(1.75)}" rx="3" fill="#0d0d0d"/>')
     s.append(f'<rect x="{mx1+6}" y="{Y(2.1)}" width="{X(15.4)-mx1-6}" height="{Y(8.9)-Y(2.1)}" rx="3" fill="url(#shield)" stroke="#8c9196"/>')
@@ -272,18 +285,135 @@ def draw_dht22() -> str:
     return "".join(s)
 
 
-def draw_ldr() -> str:
-    (xa, ya), (xb, yb) = hole("c21"), hole("c23")
-    cx, cy = (xa + xb) / 2, Y("c") - 1.1 * P
-    s = ['<g class="part" data-step="5"><title>LDR (fotoresistor 5 mm) — pernas em c21 e c23</title>']
-    for x in (xa, xb):
-        s.append(f'<path d="M{x},{ya} L{x},{cy+6}" stroke="#9e9e9e" stroke-width="2.2"/>')
-        s.append(f'<circle cx="{x}" cy="{ya}" r="3" fill="#616161"/>')
-    s.append(f'<circle cx="{cx+1.5}" cy="{cy+2}" r="15" fill="#000" opacity=".25"/>')
-    s.append(f'<circle cx="{cx}" cy="{cy}" r="15" fill="#e8c27a" stroke="#a87d2f" stroke-width="1.5"/>')
-    zz = " ".join(f"L{cx-9 + (i % 2) * 18},{cy-8 + i*2.3}" for i in range(1, 8))
-    s.append(f'<path d="M{cx-9},{cy-8} {zz}" fill="none" stroke="#b33a1e" stroke-width="1.8"/>')
-    s.append(txt(cx, cy - 20, "LDR", 9, "#4e342e", weight="800"))
+def draw_ldr_module() -> str:
+    """Módulo Sensor de Luz LDR Digital (LM393 - 3 pinos: VCC, GND, DO) nas colunas 21 a 23."""
+    pins = ["VCC", "GND", "DO"]
+    x1, x2 = X(21) - 0.75 * P, X(23) + 0.75 * P
+    y1, y2 = Y("f") - 5.5 * P, Y("f") + 0.65 * P
+    cx = (x1 + x2) / 2
+    s = ['<g class="part" data-step="5"><title>Módulo LDR Digital (LM393: VCC, GND, DO) — colunas 21 a 23, linha f</title>']
+    s.append(f'<rect x="{x1+2}" y="{y1+4}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#000" opacity=".3"/>')
+    s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#0d47a1" stroke="#1565c0" stroke-width="1.5"/>')
+    
+    # Pastilha do LDR no topo
+    s.append(f'<line x1="{cx-5}" y1="{y1}" x2="{cx-5}" y2="{y1-12}" stroke="#b0bec5" stroke-width="2"/>')
+    s.append(f'<line x1="{cx+5}" y1="{y1}" x2="{cx+5}" y2="{y1-12}" stroke="#b0bec5" stroke-width="2"/>')
+    s.append(f'<circle cx="{cx}" cy="{y1-14}" r="11" fill="#e8c27a" stroke="#a87d2f" stroke-width="1.4"/>')
+    zz = " ".join(f"L{cx-6 + (i % 2) * 12},{y1-19 + i*1.8}" for i in range(1, 7))
+    s.append(f'<path d="M{cx-6},{y1-19} {zz}" fill="none" stroke="#b33a1e" stroke-width="1.4"/>')
+
+    # Trimpot azul de ajuste de sensibilidade
+    s.append(f'<rect x="{cx-12}" y="{y1+24}" width="24" height="20" rx="2" fill="#1976d2" stroke="#90caf9" stroke-width="1"/>')
+    s.append(f'<circle cx="{cx}" cy="{y1+34}" r="6" fill="#e0e0e0"/>')
+    s.append(f'<path d="M{cx-4},{y1+34} h8 M{cx},{y1+30} v8" stroke="#555" stroke-width="1.3"/>')
+
+    # Chip LM393 SMD
+    s.append(f'<rect x="{cx-10}" y="{y1+50}" width="20" height="15" rx="1.5" fill="#1e1e1e" stroke="#424242"/>')
+    s.append(txt(cx, y1 + 61, "LM393", 5.5, "#bbb", weight="700"))
+
+    # LEDs de Power e DO
+    s.append(f'<rect x="{x1+6}" y="{y1+70}" width="6" height="4" fill="#ef5350"/>')
+    s.append(f'<rect x="{x2-12}" y="{y1+70}" width="6" height="4" fill="#66bb6a"/>')
+
+    s.append(txt(cx, y1 + 18, "LDR DIGITAL", 7.5, "#fff", weight="800"))
+    s.append(txt(cx, y1 + 83, "Active-Low (D0)", 6.5, "#90caf9"))
+
+    for i, n in enumerate(pins):
+        x = X(21 + i)
+        s.append(txt(x, Y("f") - 8, n, 6.5, "#fff", weight="700"))
+        s.append(pad(x, Y("f")))
+    s.append("</g>")
+    return "".join(s)
+
+
+def draw_pluviometro_externo() -> str:
+    """Ilustração da Ampola Reed Switch de Vidro (2 arames axiais) na protoboard e do Pluviômetro."""
+    s = ['<g class="part" data-step="6"><title>Ampola Reed Switch Magnética (Tubo de Vidro com Arame de Ponta a Ponta) — Sem Plaquinha, Sem Polaridade!</title>']
+    
+    # 1. Ampola Reed Switch de Vidro montada horizontalmente na protoboard (furos f58 e f62)
+    # Espaçamento de 4 furos (~17 a 20 mm): ideal para dobrar os arames a 90° sem trincar o vidro!
+    x_sinal = X(58)
+    x_gnd = X(62)
+    cx = (x_sinal + x_gnd) / 2
+    cy = Y("f") - 2.8 * P
+    
+    # Tubo cilíndrico de vidro hermético da ampola
+    s.append(f'<rect x="{cx-24}" y="{cy-8}" width="48" height="16" rx="8" fill="#a7f3d0" fill-opacity=".55" stroke="#059669" stroke-width="1.8"/>')
+    # Brilho / reflexo especular no vidro superior
+    s.append(f'<rect x="{cx-20}" y="{cy-6}" width="40" height="4" rx="2" fill="#ffffff" opacity=".6"/>')
+    # Selagem de vidro nas pontas (onde o arame entra no bulbo)
+    s.append(f'<ellipse cx="{cx-24}" cy="{cy}" rx="2" ry="6" fill="#34d399" opacity=".8"/>')
+    s.append(f'<ellipse cx="{cx+24}" cy="{cy}" rx="2" ry="6" fill="#34d399" opacity=".8"/>')
+    
+    # Lâminas ferromagnéticas internas (ouro/prata) quase se tocando no meio (gap de ~0,5mm)
+    s.append(f'<line x1="{cx-24}" y1="{cy}" x2="{cx+1}" y2="{cy}" stroke="#d97706" stroke-width="2.4" stroke-linecap="round"/>')
+    s.append(f'<line x1="{cx+24}" y1="{cy+3}" x2="{cx-2}" y2="{cy+3}" stroke="#d97706" stroke-width="2.4" stroke-linecap="round"/>')
+    
+    # Arame axial saindo de cada ponta do vidro e descendo 90° até os furos f58 e f62
+    s.append(f'<path d="M{cx-24},{cy} L{x_sinal},{cy} L{x_sinal},{Y("f")}" fill="none" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round"/>')
+    s.append(f'<path d="M{cx+24},{cy+3} L{x_gnd},{cy+3} L{x_gnd},{Y("f")}" fill="none" stroke="#cbd5e1" stroke-width="2.6" stroke-linecap="round"/>')
+    s.append(pad(x_sinal, Y("f")))
+    s.append(pad(x_gnd, Y("f")))
+
+    s.append(txt(x_sinal, Y("f") - 8, "f58", 7, "#00e5ff", weight="700"))
+    s.append(txt(x_gnd, Y("f") - 8, "f62", 7, "#90a4ae", weight="700"))
+    s.append(txt(cx, cy - 26, "AMPOLA REED SWITCH (Tubo de Vidro)", 8.5, "#34d399", weight="800"))
+    s.append(txt(cx, cy - 14, "Arame de um lado ao outro · Sem polaridade · Contato Seco", 6.8, "#cbd5e1", weight="600"))
+
+    # Ícone flutuante de ÍMÃ para teste de bancada
+    s.append(f'<g transform="translate({cx-36}, {cy+16})">')
+    s.append(f'<rect x="0" y="0" width="72" height="18" rx="4" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>')
+    s.append(txt(36, 12, "🧲 Teste: Aproxime Ímã", 6.8, "#38bdf8", weight="700"))
+    s.append(f'</g>')
+
+    # 2. Ilustração didática da Caçamba Basculante e do Ímã passando (canto superior direito)
+    px1, px2, py1, py2 = 1420, 1720, 80, 240
+    pcx = (px1 + px2) / 2
+    s.append(f'<rect x="{px1+4}" y="{py1+6}" width="{px2-px1}" height="{py2-py1}" rx="8" fill="#000" opacity=".3"/>')
+    s.append(f'<rect x="{px1}" y="{py1}" width="{px2-px1}" height="{py2-py1}" rx="8" fill="#0f1f2e" stroke="#0284c7" stroke-width="2"/>')
+    
+    # Funil Coletor
+    s.append(f'<polygon points="{pcx-60},{py1+16} {pcx+60},{py1+16} {pcx+10},{py1+45} {pcx-10},{py1+45}" fill="#334155" stroke="#64748b" stroke-width="1.5"/>')
+    s.append(txt(pcx, py1 + 12, "FUNIL COLETOR (Água de Chuva)", 8.5, "#94a3b8", weight="700"))
+    
+    # Gotas caindo
+    for gx, gy in ((pcx-2, py1+52), (pcx+4, py1+60), (pcx-1, py1+68)):
+        s.append(f'<ellipse cx="{gx}" cy="{gy}" rx="2" ry="3.5" fill="#38bdf8"/>')
+
+    # Caçamba Basculante (Tipping Bucket) Dupla
+    cy_b = py1 + 92
+    s.append(f'<polygon points="{pcx-45},{cy_b-14} {pcx},{cy_b} {pcx+45},{cy_b-14} {pcx+25},{cy_b+14} {pcx},{cy_b+4} {pcx-25},{cy_b+14}" '
+             f'fill="#f8fafc" stroke="#475569" stroke-width="1.8"/>')
+    s.append(f'<line x1="{pcx}" y1="{cy_b-8}" x2="{pcx}" y2="{cy_b+4}" stroke="#64748b" stroke-width="2"/>')
+    s.append(f'<circle cx="{pcx}" cy="{cy_b+4}" r="4" fill="#0284c7" stroke="#fff" stroke-width="1.2"/>')
+    
+    # Ímã de neodímio na lateral da caçamba
+    s.append(f'<rect x="{pcx+20}" y="{cy_b+5}" width="8" height="10" rx="1.5" fill="#dc2626" stroke="#991b1b" stroke-width="1"/>')
+    s.append(f'<rect x="{pcx+24}" y="{cy_b+5}" width="4" height="10" rx="1" fill="#2563eb"/>')
+    s.append(txt(pcx + 24, cy_b + 23, "Ímã", 6.5, "#f87171", weight="700"))
+
+    # Ampola Reed Switch montada fixa ao lado do ímã
+    rx, ry = pcx + 48, cy_b + 10
+    s.append(f'<rect x="{rx-14}" y="{ry-6}" width="28" height="12" rx="6" fill="#a7f3d0" fill-opacity=".45" stroke="#059669" stroke-width="1.4"/>')
+    s.append(f'<line x1="{rx-12}" y1="{ry}" x2="{rx-1}" y2="{ry}" stroke="#d97706" stroke-width="1.8" stroke-linecap="round"/>')
+    s.append(f'<line x1="{rx+12}" y1="{ry+1.5}" x2="{rx-2}" y2="{ry+1.5}" stroke="#d97706" stroke-width="1.8" stroke-linecap="round"/>')
+    s.append(txt(rx, ry - 10, "REED SWITCH", 7, "#34d399", weight="800"))
+
+    # Rótulo explicativo do pluviômetro
+    s.append(txt(pcx, py2 - 32, "PLUVIÔMETRO DE CAÇAMBA BASCULANTE", 10.5, "#ffffff", weight="800"))
+    s.append(txt(pcx, py2 - 16, "Cabo de 2 vias conecta nos mesmos furos (f58 e f62) · 0,25 mm/pulso", 8.2, "#38bdf8", weight="600"))
+
+    # 3. Fios do pluviômetro externo conectando na protoboard
+    cable_sinal = [(rx - 12, ry), (px1 - 20, ry), (px1 - 20, Y("f") - 35), (x_sinal, Y("f") - 35), (x_sinal, cy)]
+    cable_gnd = [(rx + 12, ry), (px1 - 10, ry + 12), (px1 - 10, Y("f") - 25), (x_gnd, Y("f") - 25), (x_gnd, cy + 3)]
+    
+    s.append(f'<path d="{rpath(cable_sinal, 8)}" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="6"/>')
+    s.append(f'<path d="{rpath(cable_sinal, 8)}" fill="none" stroke="#00e5ff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>')
+    
+    s.append(f'<path d="{rpath(cable_gnd, 8)}" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="6"/>')
+    s.append(f'<path d="{rpath(cable_gnd, 8)}" fill="none" stroke="#212121" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>')
+    s.append(f'<path d="{rpath(cable_gnd, 8)}" fill="none" stroke="#777" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>')
+
     s.append("</g>")
     return "".join(s)
 
@@ -293,7 +423,7 @@ def draw_mq135() -> str:
     cx = (X(45) + X(48)) / 2
     x1, x2 = cx - 4 * P, cx + 4 * P
     y1, y2 = Y("e") - 0.7 * P, Y("e") + 12.2 * P
-    s = ['<g class="part" data-step="7"><title>MQ-135 (módulo) — colunas 45 a 48, linha e (corpo sobre a metade inferior)</title>']
+    s = ['<g class="part" data-step="7"><title>MQ-135 (módulo) — colunas 45 a 48, linha e (alimentado no trilho superior +5V e GND)</title>']
     s.append(f'<rect x="{x1+3}" y="{y1+5}" width="{x2-x1}" height="{y2-y1}" rx="6" fill="#000" opacity=".3"/>')
     s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="6" fill="#1d5fae" stroke="#0f3f7a"/>')
     for hx, hy in ((x1 + 11, y2 - 11), (x2 - 11, y2 - 11)):
@@ -308,67 +438,12 @@ def draw_mq135() -> str:
     s.append(f'<circle cx="{cx}" cy="{dy}" r="62" fill="url(#metal)" stroke="#6b7076" stroke-width="2"/>')
     s.append(f'<circle cx="{cx}" cy="{dy}" r="46" fill="url(#mesh)" stroke="#8a8f95" stroke-width="2"/>')
     s.append(f'<circle cx="{cx}" cy="{dy}" r="46" fill="url(#domeShade)"/>')
-    s.append(txt(cx, y1 + 66, "MQ-135", 12, "#fff", weight="800"))
-    s.append(txt(cx, y2 - 22, "Aquece! (~150 mA)", 7.5, "#ffcc80", weight="700"))
+    s.append(txt(cx, y1 + 66, "MQ-135 (5V)", 12, "#fff", weight="800"))
+    s.append(txt(cx, y2 - 22, "Aquecedor 5V (~150 mA)", 7.5, "#ffcc80", weight="700"))
     for i, n in enumerate(pins):
         x = X(45 + i)
         s.append(pad(x, Y("e")))
         s.append(txt(x, Y("e") + 16, n, 6.8, "#fff", weight="700"))
-    s.append("</g>")
-    return "".join(s)
-
-
-def draw_hx711() -> str:
-    pins = ["GND", "DT", "SCK", "VCC"]
-    cx = (X(60) + X(63)) / 2
-    x1, x2 = cx - 4.15 * P, cx + 4.15 * P
-    y1, y2 = Y("f") - 13.2 * P, Y("f") + 0.7 * P
-    s = ['<g class="part" data-step="6"><title>HX711 — colunas 60 a 63, linha f (corpo para cima)</title>']
-    s.append(f'<rect x="{x1+3}" y="{y1+5}" width="{x2-x1}" height="{y2-y1}" rx="4" fill="#000" opacity=".3"/>')
-    s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="4" fill="#1e7b3c" stroke="#0f5226"/>')
-    s.append(f'<rect x="{cx-22}" y="{(y1+y2)/2-30}" width="44" height="60" rx="2" fill="#1b1b1b"/>')
-    for k in range(8):
-        for sx in (cx - 26, cx + 22):
-            s.append(f'<rect x="{sx}" y="{(y1+y2)/2-26+k*7}" width="4" height="3" fill="#bdbdbd"/>')
-    s.append(txt(cx, (y1 + y2) / 2 + 3, "HX711", 9, "#ddd", weight="800", extra=f'transform="rotate(-90 {cx} {(y1+y2)/2})"'))
-    s.append(txt(cx, (y1 + y2) / 2 + 50, "ADC 24 bits", 7.5, "#c8e6c9"))
-    # terminais da célula (topo)
-    tl = ["E+", "E−", "A−", "A+", "B−", "B+"]
-    for i, n in enumerate(tl):
-        x = x1 + 16 + i * 26.5
-        s.append(pad(x, y1 + 13))
-        s.append(txt(x, y1 + 30, n, 7, "#fff", weight="700"))
-    for i, n in enumerate(pins):
-        x = X(60 + i)
-        s.append(txt(x, Y("f") - 10, n, 6.8, "#fff", weight="700"))
-        s.append(pad(x, Y("f")))
-    s.append("</g>")
-    return "".join(s)
-
-
-def draw_loadcell() -> str:
-    cx = (X(60) + X(63)) / 2
-    x1 = cx - 4.15 * P
-    ty = Y("f") - 13.2 * P + 13
-    s = ['<g class="part" data-step="6"><title>Célula de carga 1 kg (strain gauge) → bornes E+ E− A− A+ do HX711</title>']
-    lx1, lx2, ly1, ly2 = 1500, 1735, 98, 172
-    cols = [("#e53935", "Vermelho → E+"), ("#212121", "Preto → E−"), ("#f5f5f5", "Branco → A−"), ("#43a047", "Verde → A+")]
-    for i, (col, _) in enumerate(cols):
-        px = x1 + 16 + i * 26.5
-        yy = 112 + i * 15
-        d = rpath([(px, ty), (px, yy), (lx1 + 6, yy)], 7)
-        s.append(f'<path d="{d}" fill="none" stroke="#000" stroke-opacity=".3" stroke-width="5" transform="translate(1,1.5)"/>')
-        s.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>')
-    s.append(f'<rect x="{lx1+3}" y="{ly1+5}" width="{lx2-lx1}" height="{ly2-ly1}" rx="4" fill="#000" opacity=".3"/>')
-    s.append(f'<rect x="{lx1}" y="{ly1}" width="{lx2-lx1}" height="{ly2-ly1}" rx="4" fill="url(#alu)" stroke="#8c9196"/>')
-    s.append(f'<rect x="{lx1+80}" y="{ly1+18}" width="80" height="38" rx="19" fill="#5d636a"/>')
-    s.append(f'<rect x="{lx1+50}" y="{ly1+28}" width="140" height="18" rx="9" fill="#5d636a"/>')
-    for hx in (lx1 + 18, lx1 + 34, lx2 - 34, lx2 - 18):
-        s.append(f'<circle cx="{hx}" cy="{(ly1+ly2)/2}" r="5" fill="#4a4f55"/>')
-    s.append(txt((lx1 + lx2) / 2, ly2 + 16, "Célula de carga 1 kg (pluviômetro)", 10, "#cfd8dc", weight="700"))
-    for i, (col, t) in enumerate(cols):
-        s.append(f'<rect x="{lx1+4+i*58}" y="{ly2+24}" width="10" height="10" rx="2" fill="{col}" stroke="#777"/>')
-        s.append(txt(lx1 + 17 + i * 58, ly2 + 33, t.split(" → ")[1], 8.5, "#cfd8dc", anchor="start"))
     s.append("</g>")
     return "".join(s)
 
@@ -385,9 +460,6 @@ def build_breadboard_svg() -> str:
   <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
     <stop offset="0" stop-color="#e9ecef"/><stop offset=".5" stop-color="#c3c8cd"/><stop offset="1" stop-color="#dfe3e6"/>
   </linearGradient>
-  <linearGradient id="alu" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#e6e9ec"/><stop offset=".5" stop-color="#b9bfc5"/><stop offset="1" stop-color="#d5dade"/>
-  </linearGradient>
   <radialGradient id="metal" cx=".4" cy=".35" r=".7">
     <stop offset="0" stop-color="#f1f3f5"/><stop offset=".7" stop-color="#b4b9bf"/><stop offset="1" stop-color="#8d9298"/>
   </radialGradient>
@@ -401,7 +473,7 @@ def build_breadboard_svg() -> str:
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" id="svg-bb">', defs]
     s.append(f'<rect width="{W}" height="{H}" fill="#1f2a36"/><rect width="{W}" height="{H}" fill="url(#grid)"/>')
     s.append(txt(24, 38, "YUCATAN · Montagem em Protoboard MB-102 (830 pontos)", 22, "#ffffff", anchor="start", weight="800"))
-    s.append(txt(24, 62, "ESP32 DevKit V1 (30 pinos) + BMP280 · DHT22 · LDR · HX711 + célula de carga · MQ-135 — vista de cima, furo a furo",
+    s.append(txt(24, 62, "ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 — Malhas Estritamente Coerentes",
                  12.5, "#9fb3c8", anchor="start", weight="500"))
     s.append(draw_breadboard())
 
@@ -409,70 +481,80 @@ def build_breadboard_svg() -> str:
     s.append(draw_esp32())
     s.append(draw_bmp280())
     s.append(draw_dht22())
+    s.append(draw_ldr_module())
+    s.append(draw_pluviometro_externo())
     s.append(draw_mq135())
-    s.append(draw_hx711())
 
-    # resistores
+    # resistores (DHT22 e divisor do MQ-135 apenas — LDR é módulo digital integrado!)
     s.append(resistor("h38", "h42", "10k", 4, "R pull-up 10 kΩ do DHT22: h38 → h42 (col. 42 vai ao +3V3)"))
-    s.append(resistor("b23", "b27", "10k", 5, "R 10 kΩ do divisor do LDR: b23 → b27 (col. 27 vai ao GND)"))
     s.append(resistor("b48", "b52", "10k", 7, "R1 10 kΩ do divisor do MQ-135: b48 (AO) → b52 (nó)"))
-    s.append(resistor("c52", "c56", "20k", 7, "R2 20 kΩ do divisor do MQ-135: c52 (nó) → c56 (col. 56 vai ao GND)"))
-    s.append(draw_ldr())
+    s.append(resistor("c52", "c56", "20k", 7, "R2 20 kΩ do divisor do MQ-135: c52 (nó) → c56 (col. 56 vai ao GND Superior)"))
 
-    # ---- fios de alimentação ----
+    # ---- fios de alimentação (ESTRITA COERÊNCIA DE MALHA) ----
+    # 1. ESP32 alimentando os dois trilhos de forma limpa e independente
     s.append(jumper("a3", "tp3", C["5v"], 2, "VIN (a3) → trilho superior + (5V)"))
-    s.append(jumper("a4", "tn4", C["gnd"], 2, "GND (a4) → trilho superior − (GND)"))
+    s.append(jumper("a4", "tn4", C["gnd"], 2, "GND Sup (a4) → trilho superior − (GND 5V)"))
     s.append(jumper("j3", "bp3", C["3v3"], 2, "3V3 (j3) → trilho inferior + (3,3V)"))
-    s.append(jumper("j4", "bn4", C["gnd"], 2, "GND (j4) → trilho inferior − (GND)"))
+    s.append(jumper("j4", "bn4", C["gnd"], 2, "GND Inf (j4) → trilho inferior − (GND 3V3)"))
 
-    s.append(jumper("j29", "bp29", C["3v3"], 3, "BMP280 VCC (j29) → +3V3"))
-    s.append(jumper("j30", "bn30", C["gnd"], 3, "BMP280 GND (j30) → GND"))
-    s.append(jumper("j34", "bn34", C["gnd"], 3, "BMP280 SDO (j34) → GND  (fixa endereço 0x76)"))
+    # 2. BMP280 (3,3V): consome de bp e retorna em bn (MESMO TRILHO INFERIOR)
+    s.append(jumper("j29", "bp29", C["3v3"], 3, "BMP280 VCC (j29) → +3V3 (Trilho Inf)"))
+    s.append(jumper("j30", "bn30", C["gnd"], 3, "BMP280 GND (j30) → GND (Trilho Inf)"))
+    s.append(jumper("j34", "bn34", C["gnd"], 3, "BMP280 SDO (j34) → GND (Trilho Inf, fixa 0x76)"))
 
-    s.append(jumper("j37", "bp37", C["3v3"], 4, "DHT22 VCC (j37) → +3V3"))
-    s.append(jumper("j40", "bn40", C["gnd"], 4, "DHT22 GND (j40) → GND"))
-    s.append(jumper("j42", "bp42", C["3v3"], 4, "Pull-up: coluna 42 (j42) → +3V3"))
+    # 3. DHT22 (3,3V): consome de bp e retorna em bn (MESMO TRILHO INFERIOR)
+    s.append(jumper("j37", "bp37", C["3v3"], 4, "DHT22 VCC (j37) → +3V3 (Trilho Inf)"))
+    s.append(jumper("j40", "bn40", C["gnd"], 4, "DHT22 GND (j40) → GND (Trilho Inf)"))
+    s.append(jumper("j42", "bp42", C["3v3"], 4, "Pull-up DHT22: coluna 42 (j42) → +3V3 (Trilho Inf)"))
 
-    s.append(wire([hole("d21"), hole("bp21")], C["3v3"], 5, "LDR: d21 → trilho inferior + (3,3V)"))
-    s.append(jumper("a27", "tn27", C["gnd"], 5, "Divisor LDR: a27 → GND"))
+    # 4. Módulo LDR Digital (3,3V): consome de bp e retorna em bn (MESMO TRILHO INFERIOR)
+    s.append(jumper("j21", "bp21", C["3v3"], 5, "Módulo LDR VCC (j21) → +3V3 (Trilho Inf)"))
+    s.append(jumper("j22", "bn22", C["gnd"], 5, "Módulo LDR GND (j22) → GND (Trilho Inf - Mesmo Lado!)"))
 
-    s.append(jumper("j60", "bn60", C["gnd"], 6, "HX711 GND (j60) → GND"))
-    s.append(jumper("j63", "bp63", C["3v3"], 6, "HX711 VCC (j63) → +3V3"))
+    # 5. Pluviômetro Reed Switch: fecha contato contra o GND do MESMO TRILHO INFERIOR
+    s.append(jumper("j62", "bn62", C["gnd"], 6, "Ampola Reed Switch (Perna 2) → GND (Trilho Inf - Mesmo Lado!)"))
 
-    s.append(jumper("a45", "tp45", C["5v"], 7, "MQ-135 VCC (a45) → +5V"))
-    s.append(jumper("a46", "tn46", C["gnd"], 7, "MQ-135 GND (a46) → GND"))
-    s.append(jumper("a56", "tn56", C["gnd"], 7, "Divisor MQ-135: a56 → GND"))
+    # 6. MQ-135 (5V): consome de tp e retorna em tn (MESMO TRILHO SUPERIOR 5V)
+    s.append(jumper("a45", "tp45", C["5v"], 7, "MQ-135 VCC (a45) → +5V (Trilho Sup)"))
+    s.append(jumper("a46", "tn46", C["gnd"], 7, "MQ-135 GND (a46) → GND (Trilho Sup - Mesmo Lado!)"))
+    s.append(jumper("a56", "tn56", C["gnd"], 7, "Divisor MQ-135 GND (a56) → GND (Trilho Sup - Mesmo Lado!)"))
 
-    # ---- fios de sinal (rotas ortogonais em "pistas") ----
+    # ---- fios de sinal (rotas ortogonais em pistas limpas) ----
     lane_top = {"ldr": Y(-5.5), "mq": Y(-6.6)}
+    # LDR DO (Digital Active-Low) -> GPIO34 (a14)
     s.append(wire([hole("a23"), (X(23), lane_top["ldr"]), (X(14), lane_top["ldr"]), hole("a14")],
-                  C["ldr"], 5, "LDR sinal: a23 → a14 (GPIO34 / ADC1_CH6)"))
+                  C["ldr"], 5, "LDR DO Digital: a23 → a14 (GPIO34 / ADC1_CH6)"))
+    # MQ-135 (após divisor 10k/20k) -> GPIO35 (a13)
     s.append(wire([hole("a52"), (X(52), lane_top["mq"]), (X(13), lane_top["mq"]), hole("a13")],
-                  C["mq"], 7, "MQ-135 (após divisor): a52 → a13 (GPIO35 / ADC1_CH7)"))
+                  C["mq"], 7, "MQ-135 (após divisor ≤3.3V): a52 → a13 (GPIO35 / ADC1_CH7)"))
 
-    L = [Y(17.6), Y(18.4), Y(19.2), Y(20.0), Y(20.8)]
+    L = [Y(17.6), Y(18.4), Y(19.2), Y(20.0)]
+    # I2C: BMP280
     s.append(wire([hole("j16"), (X(16), L[0]), (X(31), L[0]), hole("i31")], C["scl"], 3, "SCL: j16 (GPIO22) → i31 (BMP280 SCL)"))
     s.append(wire([hole("j13"), (X(13), L[1]), (X(32), L[1]), hole("i32")], C["sda"], 3, "SDA: j13 (GPIO21) → i32 (BMP280 SDA)"))
+    # 1-Wire: DHT22
     s.append(wire([hole("j9"), (X(9), L[2]), (X(38), L[2]), hole("i38")], C["dht"], 4, "DATA: j9 (GPIO17/TX2) → i38 (DHT22 DATA)"))
-    s.append(wire([hole("j8"), (X(8), L[3]), (X(61), L[3]), hole("i61")], C["dt"], 6, "DT: j8 (GPIO16/RX2) → i61 (HX711 DT)"))
-    s.append(wire([hole("j7"), (X(7), L[4]), (X(62), L[4]), hole("i62")], C["sck"], 6, "SCK: j7 (GPIO4) → i62 (HX711 SCK)"))
-
-    s.append(draw_loadcell())
+    # Pluviômetro Reed Switch: Perna 1 para GPIO16 (com INPUT_PULLUP)
+    s.append(wire([hole("j8"), (X(8), L[3]), (X(58), L[3]), hole("i58")], C["reed"], 6, "Ampola Reed Switch (Perna 1): j8 (GPIO16/RX2) → i58"))
 
     # ---- legenda ----
-    ly = 812
-    s.append(f'<rect x="20" y="{ly-22}" width="{W-40}" height="76" rx="10" fill="#16202b" stroke="#2f4255"/>')
+    ly = 830
+    s.append(f'<rect x="20" y="{ly-22}" width="{W-40}" height="82" rx="10" fill="#16202b" stroke="#2f4255"/>')
     items = [(C["5v"], "+5V (VIN/USB)"), (C["3v3"], "+3V3"), (C["gnd"], "GND"), (C["scl"], "SCL · GPIO22"),
-             (C["sda"], "SDA · GPIO21"), (C["dht"], "DHT · GPIO17"), (C["ldr"], "LDR · GPIO34"),
-             (C["mq"], "MQ-135 · GPIO35"), (C["dt"], "HX711 DT · GPIO16"), (C["sck"], "HX711 SCK · GPIO4")]
+             (C["sda"], "SDA · GPIO21"), (C["dht"], "DHT · GPIO17"), (C["ldr"], "LDR DO · GPIO34"),
+             (C["reed"], "Pluviômetro Reed · GPIO16"), (C["mq"], "MQ-135 · GPIO35")]
     for i, (col, t) in enumerate(items):
-        x = 40 + i * 170
-        s.append(f'<line x1="{x}" y1="{ly}" x2="{x+28}" y2="{ly}" stroke="{col}" stroke-width="6" stroke-linecap="round"/>')
+        col_idx = i % 5
+        row_idx = i // 5
+        x = 40 + col_idx * 330
+        y = ly - 2 + row_idx * 28
+        s.append(f'<line x1="{x}" y1="{y}" x2="{x+28}" y2="{y}" stroke="{col}" stroke-width="6" stroke-linecap="round"/>')
         if col == C["gnd"]:
-            s.append(f'<line x1="{x}" y1="{ly}" x2="{x+28}" y2="{ly}" stroke="#777" stroke-width="1"/>')
-        s.append(txt(x + 36, ly + 4, t, 11, "#dbe5ef", anchor="start", weight="600"))
-    s.append(txt(40, ly + 32, "Trilho SUPERIOR = +5V / GND  ·  Trilho INFERIOR = +3V3 / GND  ·  Pinos do ESP32 nas linhas b e i (furos livres: a e j)  ·  "
-                 "Coordenada = linha+coluna (ex.: a14)", 11, "#8ea4b9", anchor="start", weight="500"))
+            s.append(f'<line x1="{x}" y1="{y}" x2="{x+28}" y2="{y}" stroke="#777" stroke-width="1"/>')
+        s.append(txt(x + 36, y + 4, t, 11, "#dbe5ef", anchor="start", weight="600"))
+    s.append(txt(40, ly + 46, "Trilho SUPERIOR = +5V e GND (5V)  ·  Trilho INFERIOR = +3V3 e GND (3,3V)  ·  "
+                 "Cargas 3,3V retornam no GND inferior; Carga 5V (MQ) retorna no GND superior.  ·  Sem HX711 (Pluviometria direta por Reed Switch).",
+                 10.8, "#8ea4b9", anchor="start", weight="500"))
     s.append("</svg>")
     return "".join(s)
 
@@ -480,7 +562,7 @@ def build_breadboard_svg() -> str:
 # =============================================================================
 # ESQUEMA ELÉTRICO (com referências de furos da protoboard)
 # =============================================================================
-SW, SH = 1600, 1010
+SW, SH = 1600, 1020
 INK = "#1f2937"
 
 
@@ -552,147 +634,151 @@ def build_schematic_svg() -> str:
     s.append(f'<rect width="{SW}" height="{SH}" fill="#fcfcf9"/><rect width="{SW}" height="{SH}" fill="url(#sgrid)"/>')
     s.append(f'<rect x="12" y="12" width="{SW-24}" height="{SH-24}" fill="none" stroke="{INK}" stroke-width="2"/>')
     s.append(txt(32, 46, "YUCATAN · Esquema Elétrico da Estação (referenciado à protoboard MB-102)", 21, INK, anchor="start", weight="800"))
-    s.append(txt(32, 68, "Etiquetas azuis em fonte mono = furo da protoboard (linha+coluna). Trilho sup.: +5V/GND · Trilho inf.: +3V3/GND.",
-                 12, "#475569", anchor="start", weight="500"))
+    s.append(txt(32, 68, "Pluviometria direta via Reed Switch (sem amplificador HX711). Trilho Superior (+5V / GND 5V) · Trilho Inferior (+3V3 / GND 3V3).",
+                 11.5, "#475569", anchor="start", weight="500"))
 
     # ---------------- ESP32 ----------------
-    ex1, ex2, ey1, ey2 = 640, 880, 300, 760
+    ex1, ex2, ey1, ey2 = 640, 880, 290, 770
     s.append(block(ex1, ey1, ex2, ey2, "ESP32 DevKit V1", "DOIT · 30 pinos · ESP-WROOM-32", "#111827", 1))
     s.append(txt((ex1 + ex2) / 2, ey2 - 40, "Protoboard: colunas 3–17", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
     s.append(txt((ex1 + ex2) / 2, ey2 - 24, "pinos nas linhas b (sup.) e i (inf.)", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
-    L = [(340, "VIN"), (390, "GND"), (560, "GPIO35 · ADC1_CH7"), (620, "GPIO34 · ADC1_CH6")]
-    R = [(340, "3V3"), (390, "GND"), (470, "GPIO22 · SCL"), (520, "GPIO21 · SDA"), (600, "GPIO17 · TX2"),
-         (660, "GPIO16 · RX2"), (710, "GPIO4")]
+    L = [(330, "VIN (5V USB)"), (380, "GND (Sup)"), (560, "GPIO35 · ADC1_CH7"), (640, "GPIO34 · DO LDR")]
+    R = [(330, "3V3 (Saída)"), (380, "GND (Inf)"), (460, "GPIO22 · SCL"), (510, "GPIO21 · SDA"), (590, "GPIO17 · TX2"),
+         (670, "GPIO16 · RX2 (Reed Pluv)")]
     for y, t in L:
         s.append(sline([(ex1, y), (600, y)]))
         s.append(pinlab(ex1 + 8, y, t, "start"))
     for y, t in R:
         s.append(sline([(ex2, y), (920, y)]))
         s.append(pinlab(ex2 - 8, y, t, "end"))
-    # alimentação do ESP
-    s.append(netlabel(596, 340, "+5V", "#dc2626", "end", 2))
-    s.append(bbtag(604, 332, "a3"))
-    s.append(sline([(600, 390), (600, 400)], step=2)); s.append(gnd(600, 400, 2))
-    s.append(bbtag(608, 382, "a4"))
-    s.append(netlabel(924, 340, "+3V3", "#ea580c", "start", 2))
-    s.append(bbtag(916, 332, "j3", "end"))
-    s.append(sline([(920, 390), (920, 400)], step=2)); s.append(gnd(920, 400, 2))
-    s.append(bbtag(912, 382, "j4", "end"))
-    s.append(txt(620, 455, "VIN = 5V da USB → trilho sup. (+)", 10, "#64748b", anchor="end", weight="500"))
-    s.append(txt(905, 445, "3V3 → trilho inf. (+)", 10, "#64748b", anchor="start", weight="500"))
+    
+    # Alimentação do ESP32
+    s.append(netlabel(596, 330, "+5V", "#dc2626", "end", 2))
+    s.append(bbtag(604, 322, "a3"))
+    s.append(sline([(600, 380), (600, 395)], step=2)); s.append(gnd(600, 395, 2))
+    s.append(bbtag(608, 372, "a4 (GND Sup)"))
+    
+    s.append(netlabel(924, 330, "+3V3", "#ea580c", "start", 2))
+    s.append(bbtag(916, 322, "j3", "end"))
+    s.append(sline([(920, 380), (920, 395)], step=2)); s.append(gnd(920, 395, 2))
+    s.append(bbtag(912, 372, "j4 (GND Inf)", "end"))
+    s.append(txt(620, 435, "VIN = 5V da USB → Trilho Superior (+)", 10, "#64748b", anchor="end", weight="500"))
+    s.append(txt(905, 435, "3V3 → Trilho Inferior (+)", 10, "#64748b", anchor="start", weight="500"))
 
-    # ---------------- MQ-135 + divisor ----------------
-    s.append(block(130, 250, 330, 430, "MQ-135", "qualidade do ar · módulo", "#1d4ed8", 7))
-    s.append(sline([(200, 250), (200, 222)], step=7)); s.append(netlabel(200, 210, "+5V", "#dc2626", step=7))
-    s.append(pinlab(200, 262, "VCC", "middle"))
-    s.append(sline([(200, 430), (200, 450)], step=7)); s.append(gnd(200, 450, 7))
-    s.append(pinlab(200, 420, "GND", "middle"))
-    s.append(pinlab(322, 330, "DO", "end")); s.append(sline([(330, 330), (352, 330)]))
-    s.append(f'<path d="M346,324 l12,12 M358,324 l-12,12" stroke="#94a3b8" stroke-width="2"/>')
-    s.append(txt(366, 334, "n/c", 10, "#94a3b8", anchor="start"))
-    s.append(pinlab(322, 380, "AO", "end"))
-    s.append(f'<g class="net" data-step="7">{sline([(330, 380), (360, 380)])}{zig_h(360, 450, 380)}{sline([(450, 380), (480, 380)])}'
-             f'{dot(480, 380)}{zig_v(480, 400, 480)}{sline([(480, 380), (480, 400)])}{sline([(480, 480), (480, 490)])}'
-             f'{sline([(480, 380), (560, 380), (560, 560), (600, 560)], "#1e88e5", 2.6)}</g>')
-    s.append(gnd(480, 490, 7))
-    s.append(txt(405, 366, "R1 10 kΩ", 11, INK, weight="700")); s.append(bbtag(368, 400, "b48→b52"))
-    s.append(txt(494, 436, "R2 20 kΩ", 11, INK, anchor="start", weight="700")); s.append(bbtag(494, 452, "c52→c56", "start"))
-    s.append(bbtag(494, 468, "c56: a56→GND", "start"))
-    s.append(bbtag(130, 246 - 30, "e45–e48", "start"))
+    # ---------------- MQ-135 + Divisor 10k/20k (5V) ----------------
+    s.append(block(130, 240, 330, 420, "MQ-135", "qualidade do ar · módulo 5V", "#1d4ed8", 7))
+    s.append(sline([(200, 240), (200, 212)], step=7)); s.append(netlabel(200, 200, "+5V", "#dc2626", step=7))
+    s.append(pinlab(200, 252, "VCC", "middle"))
+    s.append(sline([(200, 420), (200, 440)], step=7)); s.append(gnd(200, 440, 7))
+    s.append(pinlab(200, 410, "GND (Sup)", "middle"))
+    s.append(pinlab(322, 320, "DO", "end")); s.append(sline([(330, 320), (352, 320)]))
+    s.append(f'<path d="M346,314 l12,12 M358,314 l-12,12" stroke="#94a3b8" stroke-width="2"/>')
+    s.append(txt(366, 324, "n/c", 10, "#94a3b8", anchor="start"))
+    s.append(pinlab(322, 370, "AO", "end"))
+    s.append(f'<g class="net" data-step="7">{sline([(330, 370), (360, 370)])}{zig_h(360, 450, 370)}{sline([(450, 370), (480, 370)])}'
+             f'{dot(480, 370)}{zig_v(480, 390, 470)}{sline([(480, 370), (480, 390)])}{sline([(480, 470), (480, 480)])}'
+             f'{sline([(480, 370), (560, 370), (560, 560), (600, 560)], "#1e88e5", 2.6)}</g>')
+    s.append(gnd(480, 480, 7))
+    s.append(txt(405, 356, "R1 10 kΩ", 11, INK, weight="700")); s.append(bbtag(368, 390, "b48→b52"))
+    s.append(txt(494, 426, "R2 20 kΩ", 11, INK, anchor="start", weight="700")); s.append(bbtag(494, 442, "c52→c56", "start"))
+    s.append(bbtag(494, 458, "a56→GND Sup", "start"))
+    s.append(bbtag(130, 236 - 20, "e45–e48", "start"))
     s.append(txt(566, 470, "≤ 3,3 V", 10, "#1e88e5", anchor="start", weight="700"))
     s.append(bbtag(604, 552, "a13"))
-    s.append(bbtag(500, 374, "a52→a13", "start"))
-    s.append(txt(130, 520, "AO pode chegar a 5 V → divisor 10k/20k", 10, "#b91c1c", anchor="start", weight="700"))
-    s.append(txt(130, 534, "V(GPIO35) = AO × 20/(10+20) ≈ 0,667 × AO", 10, "#475569", anchor="start", weight="500"))
+    s.append(bbtag(500, 364, "a52→a13", "start"))
+    s.append(txt(130, 500, "AO pode atingir 5 V → divisor 10k/20k para o ADC1", 10, "#b91c1c", anchor="start", weight="700"))
+    s.append(txt(130, 514, "GND do divisor retorna no TRILHO SUPERIOR (tn56)", 10, "#1e40af", anchor="start", weight="600"))
 
-    # ---------------- LDR + 10k ----------------
-    s.append(f'<g class="net" data-step="5">{sline([(300, 588), (300, 600)])}'
-             f'<rect x="290" y="600" width="20" height="70" rx="2" fill="#fff" stroke="{INK}" stroke-width="2.2"/>'
-             f'<path d="M262,612 l18,14 M274,628 l6,-2 l-2,-6 M258,630 l18,14 M270,646 l6,-2 l-2,-6" stroke="{INK}" stroke-width="1.8" fill="none"/>'
-             f'{sline([(300, 670), (300, 700)])}{dot(300, 700)}{zig_v(300, 710, 790)}{sline([(300, 700), (300, 710)])}{sline([(300, 790), (300, 800)])}'
-             f'{sline([(300, 700), (590, 700), (590, 620), (600, 620)], "#ffb300", 2.6)}</g>')
-    s.append(netlabel(300, 576, "+3V3", "#ea580c", step=5))
-    s.append(gnd(300, 800, 5))
-    s.append(txt(318, 632, "LDR", 12, INK, anchor="start", weight="800"))
-    s.append(bbtag(318, 648, "c21 / c23", "start"))
-    s.append(bbtag(318, 664, "d21→trilho inf.(+)", "start"))
-    s.append(txt(318, 752, "R3 10 kΩ", 11, INK, anchor="start", weight="700"))
-    s.append(bbtag(318, 768, "b23→b27 · a27→GND", "start"))
-    s.append(bbtag(420, 694, "a23→a14", "start"))
-    s.append(bbtag(604, 612, "a14"))
-    s.append(txt(130, 862, "Mais luz → LDR ↓ resistência → tensão em GPIO34 ↑", 10, "#475569", anchor="start", weight="500"))
+    # ---------------- MÓDULO LDR DIGITAL (LM393) ----------------
+    s.append(block(130, 580, 370, 750, "Módulo LDR Digital", "LM393 · saída digital D0 (Active-Low)", "#ea580c", 5))
+    s.append(sline([(210, 580), (210, 558)], step=5)); s.append(netlabel(210, 546, "+3V3", "#ea580c", step=5))
+    s.append(pinlab(210, 594, "VCC", "middle"))
+    s.append(sline([(210, 750), (210, 770)], step=5)); s.append(gnd(210, 770, 5))
+    s.append(pinlab(210, 738, "GND (Inf)", "middle"))
+    s.append(pinlab(362, 660, "DO", "end"))
+    s.append(f'<g class="net" data-step="5">{sline([(370, 660), (450, 660), (450, 640), (600, 640)], "#ffb300", 2.6)}</g>')
+    s.append(bbtag(376, 652, "i23 / f23", "start"))
+    s.append(bbtag(604, 632, "a14"))
+    s.append(txt(250, 632, "Trimpot Limiar", 9.5, "#475569", weight="600"))
+    s.append(txt(250, 646, "Comparador LM393", 9.5, "#475569", weight="600"))
+    s.append(bbtag(130, 775, "f21–f23 (VCC GND DO) · dispensa resistores externos", "start"))
+    s.append(txt(130, 792, "Claro: DO = LOW (~0V)  |  Escuro: DO = HIGH (~3,3V)", 10, "#475569", anchor="start", weight="500"))
 
     # ---------------- BMP280 ----------------
-    s.append(block(1100, 270, 1290, 430, "BMP280", "I²C · endereço 0x76", "#7e22ce", 3))
-    s.append(sline([(1150, 270), (1150, 248)], step=3)); s.append(netlabel(1150, 236, "+3V3", "#ea580c", step=3))
-    s.append(pinlab(1150, 284, "VCC", "middle"))
-    s.append(sline([(1150, 430), (1150, 446)], step=3)); s.append(gnd(1150, 446, 3)); s.append(pinlab(1150, 418, "GND", "middle"))
-    s.append(sline([(1240, 430), (1240, 446)], step=3)); s.append(gnd(1240, 446, 3)); s.append(pinlab(1240, 418, "SDO", "middle"))
-    s.append(pinlab(1108, 320, "SCL", "start")); s.append(pinlab(1108, 360, "SDA", "start"))
-    s.append(pinlab(1282, 350, "CSB", "end")); s.append(txt(1300, 354, "n/c (pull-up no módulo)", 9.5, "#94a3b8", anchor="start"))
-    s.append(f'<g class="net" data-step="3">{sline([(920, 470), (1000, 470), (1000, 320), (1100, 320)], "#ca8a04", 2.6)}'
-             f'{sline([(920, 520), (1030, 520), (1030, 360), (1100, 360)], "#16a34a", 2.6)}</g>')
-    s.append(bbtag(916, 462, "j16", "end")); s.append(bbtag(916, 512, "j13", "end"))
-    s.append(bbtag(1040, 314, "i31")); s.append(bbtag(1040, 354, "i32"))
-    s.append(bbtag(1100, 482, "f29–f34 · SDO: j34→GND"))
+    s.append(block(1100, 250, 1290, 410, "BMP280", "I²C · endereço 0x76", "#7e22ce", 3))
+    s.append(sline([(1150, 250), (1150, 228)], step=3)); s.append(netlabel(1150, 216, "+3V3", "#ea580c", step=3))
+    s.append(pinlab(1150, 264, "VCC", "middle"))
+    s.append(sline([(1150, 410), (1150, 426)], step=3)); s.append(gnd(1150, 426, 3)); s.append(pinlab(1150, 398, "GND", "middle"))
+    s.append(sline([(1240, 410), (1240, 426)], step=3)); s.append(gnd(1240, 426, 3)); s.append(pinlab(1240, 398, "SDO", "middle"))
+    s.append(pinlab(1108, 300, "SCL", "start")); s.append(pinlab(1108, 340, "SDA", "start"))
+    s.append(pinlab(1282, 330, "CSB", "end")); s.append(txt(1300, 334, "n/c (pull-up interno)", 9.5, "#94a3b8", anchor="start"))
+    s.append(f'<g class="net" data-step="3">{sline([(920, 460), (1000, 460), (1000, 300), (1100, 300)], "#ca8a04", 2.6)}'
+             f'{sline([(920, 510), (1030, 510), (1030, 340), (1100, 340)], "#16a34a", 2.6)}</g>')
+    s.append(bbtag(916, 452, "j16", "end")); s.append(bbtag(916, 502, "j13", "end"))
+    s.append(bbtag(1040, 294, "i31")); s.append(bbtag(1040, 334, "i32"))
+    s.append(bbtag(1100, 462, "f29–f34 · SDO no GND fixa addr 0x76"))
 
     # ---------------- DHT22 ----------------
-    s.append(block(1100, 540, 1290, 630, "DHT22", "AM2302 · 1-Wire", "#475569", 4))
-    s.append(sline([(1160, 540), (1160, 522)], step=4)); s.append(netlabel(1160, 510, "+3V3", "#ea580c", step=4))
-    s.append(pinlab(1160, 553, "VCC", "middle"))
-    s.append(sline([(1160, 630), (1160, 642)], step=4)); s.append(gnd(1160, 642, 4)); s.append(pinlab(1160, 619, "GND", "middle"))
-    s.append(pinlab(1108, 600, "DATA", "start"))
-    s.append(f'<g class="net" data-step="4">{sline([(920, 600), (1100, 600)], "#64748b", 2.6)}{dot(1060, 600)}'
-             f'{sline([(1060, 600), (1060, 590)])}{zig_v(1060, 510, 590)}{sline([(1060, 510), (1060, 500)])}</g>')
-    s.append(netlabel(1060, 488, "+3V3", "#ea580c", step=4))
-    s.append(txt(1072, 560, "R4 10 kΩ", 10.5, INK, anchor="start", weight="700"))
-    s.append(bbtag(1072, 574, "h38→h42", "start"))
-    s.append(bbtag(916, 592, "j9", "end")); s.append(bbtag(964, 592, "i38"))
-    s.append(bbtag(1296, 600, "f37–f40", "start"))
-    s.append(txt(1296, 614, "(módulo de 3 pinos já", 9.5, "#94a3b8", anchor="start"))
-    s.append(txt(1296, 626, " tem o pull-up: dispensa R4)", 9.5, "#94a3b8", anchor="start"))
+    s.append(block(1100, 490, 1290, 580, "DHT22", "AM2302 · 1-Wire Digital", "#475569", 4))
+    s.append(sline([(1160, 490), (1160, 472)], step=4)); s.append(netlabel(1160, 460, "+3V3", "#ea580c", step=4))
+    s.append(pinlab(1160, 503, "VCC", "middle"))
+    s.append(sline([(1160, 580), (1160, 592)], step=4)); s.append(gnd(1160, 592, 4)); s.append(pinlab(1160, 569, "GND", "middle"))
+    s.append(pinlab(1108, 550, "DATA", "start"))
+    s.append(f'<g class="net" data-step="4">{sline([(920, 590), (1020, 590), (1020, 550), (1100, 550)], "#64748b", 2.6)}{dot(1040, 550)}'
+             f'{sline([(1040, 550), (1040, 530)])}{zig_v(1040, 460, 530)}{sline([(1040, 460), (1040, 450)])}</g>')
+    s.append(netlabel(1040, 438, "+3V3", "#ea580c", step=4))
+    s.append(txt(1052, 495, "R_pull 10 kΩ", 10.5, INK, anchor="start", weight="700"))
+    s.append(bbtag(1052, 510, "h38→h42", "start"))
+    s.append(bbtag(916, 582, "j9", "end")); s.append(bbtag(964, 582, "i38"))
+    s.append(bbtag(1296, 550, "f37–f40", "start"))
 
-    # ---------------- HX711 + célula ----------------
-    s.append(block(1100, 720, 1290, 880, "HX711", "ADC 24 bits · pluviômetro", "#15803d", 6))
-    s.append(sline([(1240, 720), (1240, 700)], step=6)); s.append(netlabel(1240, 688, "+3V3", "#ea580c", step=6))
-    s.append(pinlab(1240, 733, "VCC", "middle"))
-    s.append(sline([(1160, 880), (1160, 894)], step=6)); s.append(gnd(1160, 894, 6)); s.append(pinlab(1160, 868, "GND", "middle"))
-    s.append(pinlab(1108, 760, "DT", "start")); s.append(pinlab(1108, 820, "SCK", "start"))
-    s.append(f'<g class="net" data-step="6">{sline([(920, 660), (1000, 660), (1000, 760), (1100, 760)], "#8e24aa", 2.6)}'
-             f'{sline([(920, 710), (970, 710), (970, 820), (1100, 820)], "#00838f", 2.6)}</g>')
-    s.append(bbtag(916, 652, "j8", "end")); s.append(bbtag(916, 702, "j7", "end"))
-    s.append(bbtag(1040, 754, "i61")); s.append(bbtag(1040, 814, "i62"))
-    s.append(bbtag(1100, 908, "f60–f63 (GND DT SCK VCC)"))
-    # célula
-    s.append(block(1390, 720, 1570, 880, "Célula de carga", "1 kg · ponte de Wheatstone", "#6b7280", 6))
-    cols = [(750, "E+", "#dc2626", "vermelho"), (785, "E−", "#111827", "preto"), (820, "A−", "#9ca3af", "branco"), (855, "A+", "#16a34a", "verde")]
-    for y, n, col, nome in cols:
-        s.append(pinlab(1282, y, n, "end"))
-        s.append(f'<g class="net" data-step="6">{sline([(1290, y), (1390, y)], col, 2.8)}</g>')
-        s.append(txt(1340, y - 5, nome, 9.5, "#475569", weight="600"))
-    bx, by = 1490, 815
-    s.append(f'<path d="M{bx},{by-38} L{bx+30},{by} L{bx},{by+38} L{bx-30},{by} Z" fill="none" stroke="{INK}" stroke-width="1.8"/>')
-    for (xa, ya) in ((bx, by - 38), (bx + 30, by), (bx, by + 38), (bx - 30, by)):
-        s.append(dot(xa, ya))
+    # ---------------- PLUVIÔMETRO: CAÇAMBA BASCULANTE (REED SWITCH) ----------------
+    s.append(block(1050, 660, 1480, 840, "Pluviômetro de Caçamba Basculante", "Tipping Bucket · Sensor Magnético Reed Switch (Sem HX711)", "#0284c7", 6))
+    s.append(pinlab(1058, 710, "Sinal (Reed)", "start"))
+    s.append(pinlab(1058, 780, "GND (Reed)", "start"))
+    
+    # Símbolo da ampola reed switch com o ímã
+    s.append(f'<g class="net" data-step="6">'
+             f'{sline([(920, 670), (990, 670), (990, 710), (1050, 710)], "#0284c7", 2.6)}'
+             f'<circle cx="1180" cy="710" r="3.5" fill="{INK}"/><circle cx="1230" cy="710" r="3.5" fill="{INK}"/>'
+             f'<line x1="1180" y1="710" x2="1225" y2="700" stroke="{INK}" stroke-width="2.4" stroke-linecap="round"/>'
+             f'<rect x="1170" y="694" width="70" height="30" rx="6" fill="#a7f3d0" fill-opacity=".3" stroke="#0284c7" stroke-dasharray="3,3"/>'
+             # Ímã na caçamba móvel
+             f'<rect x="1200" y="668" width="14" height="18" rx="2" fill="#ef4444" stroke="#b91c1c" stroke-width="1"/>'
+             f'<rect x="1207" y="668" width="7" height="18" rx="1" fill="#3b82f6"/>'
+             f'<path d="M1190,676 C1196,664 1218,664 1224,676" fill="none" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2,2"/>'
+             f'{sline([(1230, 710), (1280, 710), (1280, 780), (1050, 780)])}'
+             f'{sline([(1050, 780), (1010, 780), (1010, 805)])}</g>')
+    s.append(gnd(1010, 805, 6))
+    
+    s.append(bbtag(916, 662, "j8 (GPIO16)", "end"))
+    s.append(bbtag(1054, 700, "f58 → i58 (Perna 1)"))
+    s.append(bbtag(1054, 770, "f62 → j62 (Perna 2 → GND Inf)"))
+    s.append(txt(1207, 658, "Ímã na Báscula", 9, "#b91c1c", weight="700"))
+    s.append(txt(1330, 715, "1 basculada = 0,25 mm de chuva", 10.5, "#0284c7", weight="700"))
+    s.append(txt(1330, 735, "ESP32: pinMode(16, INPUT_PULLUP)", 9.5, "#475569", weight="600"))
+    s.append(txt(1330, 755, "Interrupção: FALLING (Debounce 80ms)", 9.5, "#475569", weight="600"))
+    s.append(txt(1330, 780, "Ampola pura de 2 pernas (sem placa/VCC)", 10, "#15803d", weight="700"))
 
     # ---------------- notas / carimbo ----------------
-    s.append(f'<rect x="30" y="890" width="1040" height="104" rx="6" fill="#fff" stroke="#cbd5e1"/>')
+    s.append(f'<rect x="30" y="890" width="1040" height="114" rx="6" fill="#fff" stroke="#cbd5e1"/>')
     notes = [
-        "1. GND comum: os dois trilhos (−) são o mesmo terra (os GNDs do ESP32 já se interligam internamente).",
-        "2. Analógicos só no ADC1 (GPIO32–39): o ADC2 fica indisponível enquanto o Wi-Fi transmite.",
-        "3. HX711 em 3,3 V: em 5 V o pino DT sai com 5 V e o ESP32 NÃO é tolerante a 5 V.",
-        "4. MQ-135 precisa de 5 V no aquecedor; a saída AO passa pelo divisor R1/R2 antes do GPIO35.",
-        "5. MQ-135 aquece: fica na ponta direita, longe do DHT22/BMP280 (evita erro de temperatura).",
+        "1. PLUVIÔMETRO BASCULANTE (SEM HX711): Opera diretamente por pulsos mecânicos/magnéticos no GPIO 16 via Reed Switch.",
+        "2. COERÊNCIA DE MALHA: Sensores de 3,3V fecham terra no Trilho Inferior; o MQ-135 (5V) fecha terra no Trilho Superior.",
+        "3. MÓDULO LDR DIGITAL: Possui comparador LM393 e trimpot interno. Conecta diretamente no GPIO34 (Active-Low).",
+        "4. DIVISOR DO MQ-135: R1 (10k) e R2 (20k) limitam a saída analógica em ≤ 3,3V, com terra retornando em tn56 (Trilho Superior).",
+        "5. ADC1 SEGURO: Entradas analógicas e digitais sensíveis ficam no ADC1 (GPIO34 e GPIO35), imunes ao Wi-Fi.",
     ]
     for i, n in enumerate(notes):
-        s.append(txt(44, 912 + i * 18, n, 11, INK, anchor="start", weight="500"))
-    s.append(f'<rect x="1090" y="922" width="480" height="72" fill="#fff" stroke="{INK}" stroke-width="1.6"/>')
-    s.append(f'<line x1="1090" y1="946" x2="1570" y2="946" stroke="{INK}"/><line x1="1330" y1="946" x2="1330" y2="994" stroke="{INK}"/>')
-    s.append(txt(1100, 940, "PROJETO YUCATAN · Estação meteorológica IoT (UNIP PD2)", 11, INK, anchor="start", weight="800"))
-    s.append(txt(1100, 964, "Desenho: Esquema + Protoboard", 10.5, INK, anchor="start"))
-    s.append(txt(1100, 984, "Autor: Matheus Nunes da Silva", 10.5, INK, anchor="start"))
-    s.append(txt(1340, 964, "Placa: ESP32 DevKit V1 (30p)", 10.5, INK, anchor="start"))
-    s.append(txt(1340, 984, "Rev. B · 2026-10-23", 10.5, INK, anchor="start"))
+        s.append(txt(44, 912 + i * 19, n, 10.8, INK, anchor="start", weight="500"))
+    
+    s.append(f'<rect x="1090" y="910" width="480" height="94" fill="#fff" stroke="{INK}" stroke-width="1.6"/>')
+    s.append(f'<line x1="1090" y1="940" x2="1570" y2="940" stroke="{INK}"/><line x1="1330" y1="940" x2="1330" y2="1004" stroke="{INK}"/>')
+    s.append(txt(1100, 932, "PROJETO YUCATAN · Estação Meteorológica IoT (UNIP PD2)", 11, INK, anchor="start", weight="800"))
+    s.append(txt(1100, 960, "Esquema Elétrico com Referências Protoboard", 10.5, INK, anchor="start"))
+    s.append(txt(1100, 982, "Autor: Matheus Nunes da Silva", 10.5, INK, anchor="start"))
+    s.append(txt(1340, 960, "Reed Switch Puro (Sem Placa)", 10.5, "#0284c7", anchor="start", weight="700"))
+    s.append(txt(1340, 982, "Rev. D (Pluviômetro Direto) · 2026-11", 10.5, INK, anchor="start"))
     s.append("</svg>")
     return "".join(s)
 
@@ -704,25 +790,25 @@ STEPS = [
     (1, "Encaixar o ESP32", "Coloque o ESP32 DevKit V1 com a USB virada para a ESQUERDA, ocupando as colunas 3 a 17. "
         "A fileira de cima de pinos entra na linha <b>b</b> e a de baixo na linha <b>i</b>. Sobram os furos <b>a</b> e <b>j</b> para os jumpers.",
      ["ESP32 → colunas 3–17, linhas b / i"]),
-    (2, "Alimentação dos trilhos", "Trilho SUPERIOR vira 5V e trilho INFERIOR vira 3,3V. Nunca ligue um no outro.",
-     ["a3 (VIN) → trilho sup. + (5V)", "a4 (GND) → trilho sup. −", "j3 (3V3) → trilho inf. + (3,3V)", "j4 (GND) → trilho inf. −"]),
-    (3, "BMP280 (pressão)", "Módulo nas colunas 29–34, linha f (pinos VCC GND SCL SDA CSB SDO), com a placa virada para cima (sobre a canaleta).",
-     ["j29 → +3V3", "j30 → GND", "j34 (SDO) → GND (endereço 0x76)", "i31 (SCL) ↔ j16 (GPIO22)", "i32 (SDA) ↔ j13 (GPIO21)"]),
+    (2, "Alimentação dos trilhos", "Trilho SUPERIOR vira 5V / GND (5V). Trilho INFERIOR vira 3,3V / GND (3V3). Cargas de cada tensão retornam no seu respectivo trilho de terra.",
+     ["a3 (VIN) → trilho sup. + (5V)", "a4 (GND) → trilho sup. − (GND 5V)", "j3 (3V3) → trilho inf. + (3,3V)", "j4 (GND) → trilho inf. − (GND 3V3)"]),
+    (3, "BMP280 (pressão e temp)", "Módulo nas colunas 29–34, linha f (VCC GND SCL SDA CSB SDO). Alimentado em 3,3V e terra ambos no trilho inferior.",
+     ["j29 → +3V3 (Trilho Inf)", "j30 → GND (Trilho Inf)", "j34 (SDO) → GND (Trilho Inf, fixa 0x76)", "i31 (SCL) ↔ j16 (GPIO22)", "i32 (SDA) ↔ j13 (GPIO21)"]),
     (4, "DHT22 (temp./umidade)", "Sensor nas colunas 37–40, linha f (VCC, DATA, NC, GND). Resistor de pull-up 10 kΩ de h38 a h42.",
-     ["j37 → +3V3", "j40 → GND", "j42 → +3V3 (pull-up)", "R 10k: h38 → h42", "i38 (DATA) ↔ j9 (GPIO17)"]),
-    (5, "LDR + 10 kΩ (luz)", "LDR com as pernas em c21 e c23. Resistor de 10 kΩ de b23 a b27. O nó (coluna 23) vai para o GPIO34.",
-     ["d21 → trilho inf. + (3,3V)", "R 10k: b23 → b27", "a27 → trilho sup. − (GND)", "a23 ↔ a14 (GPIO34)"]),
-    (6, "HX711 + célula de carga", "Módulo nas colunas 60–63, linha f (GND DT SCK VCC), placa para cima. Célula nos bornes E+ E− A− A+.",
-     ["j60 → GND", "j63 → +3V3", "i61 (DT) ↔ j8 (GPIO16)", "i62 (SCK) ↔ j7 (GPIO4)", "Vermelho→E+, Preto→E−, Branco→A−, Verde→A+"]),
-    (7, "MQ-135 + divisor (gás)", "Módulo nas colunas 45–48, linha e (VCC GND DO AO), placa para baixo. Divisor 10k/20k baixa o AO de 5V para ≤3,3V.",
-     ["a45 → trilho sup. + (5V)", "a46 → trilho sup. − (GND)", "R1 10k: b48 → b52", "R2 20k: c52 → c56", "a56 → GND", "a52 ↔ a13 (GPIO35)"]),
+     ["j37 → +3V3 (Trilho Inf)", "j40 → GND (Trilho Inf)", "j42 → +3V3 (pull-up)", "R 10k: h38 → h42", "i38 (DATA) ↔ j9 (GPIO17)"]),
+    (5, "Módulo LDR Digital (luz)", "Módulo LM393 nas colunas 21–23, linha f (VCC, GND, DO). Dispensa resistores externos. VCC e GND no trilho inferior (mesmo lado de origem!).",
+     ["j21 (VCC) → trilho inf. + (3,3V)", "j22 (GND) → trilho inf. − (GND)", "i23 (DO) ↔ a14 (GPIO34 / Active-Low)"]),
+    (6, "Pluviômetro (Ampola Reed Switch de Vidro)", "Tubo de vidro com 2 arames axiais (contato seco puro, sem placa e sem polaridade). Dobre delicadamente os dois arames a 90° e espete na protoboard entre f58 e f62. Perna 1 (coluna 58) vai para o GPIO16 do ESP32 (j8) com INPUT_PULLUP interno. Perna 2 (coluna 62) vai direto para o GND no trilho inferior (bn62). Pode inverter as pernas livremente!",
+     ["Espetar ampola de vidro: perna esquerda em f58 e perna direita em f62", "i58 (Perna 1) ↔ j8 (GPIO16 com INPUT_PULLUP)", "j62 (Perna 2) → bn62 (GND Trilho Inf)", "Teste de bancada: aproxime qualquer ímã do tubinho de vidro para contar pulso!"]),
+    (7, "MQ-135 + divisor (gás)", "Módulo nas colunas 45–48, linha e (VCC GND DO AO). Aquecedor consome 5V e o GND do módulo e do divisor retornam no trilho SUPERIOR de 5V.",
+     ["a45 → trilho sup. + (5V)", "a46 → trilho sup. − (GND 5V)", "R1 10k: b48 → b52", "R2 20k: c52 → c56", "a56 → trilho sup. − (GND 5V)", "a52 ↔ a13 (GPIO35)"]),
 ]
 
 TABLE = [
     (2, "ESP32", "VIN", "a3", "Trilho sup. +", "5V (USB)"),
-    (2, "ESP32", "GND", "a4", "Trilho sup. −", "GND"),
-    (2, "ESP32", "3V3", "j3", "Trilho inf. +", "3,3V"),
-    (2, "ESP32", "GND", "j4", "Trilho inf. −", "GND"),
+    (2, "ESP32", "GND (Sup)", "a4", "Trilho sup. −", "GND 5V (retorno MQ-135)"),
+    (2, "ESP32", "3V3", "j3", "Trilho inf. +", "3,3V (alimenta sensores 3V3)"),
+    (2, "ESP32", "GND (Inf)", "j4", "Trilho inf. −", "GND 3V3 (retorno sensores 3V3)"),
     (3, "BMP280", "VCC", "f29 → j29", "Trilho inf. +", "3,3V"),
     (3, "BMP280", "GND", "f30 → j30", "Trilho inf. −", "GND"),
     (3, "BMP280", "SCL", "f31 → i31", "j16 · GPIO22", "I²C"),
@@ -731,23 +817,29 @@ TABLE = [
     (4, "DHT22", "VCC", "f37 → j37", "Trilho inf. +", "3,3V"),
     (4, "DHT22", "DATA", "f38 → i38", "j9 · GPIO17", "1-Wire + pull-up 10k (h38→h42, j42→+3V3)"),
     (4, "DHT22", "GND", "f40 → j40", "Trilho inf. −", "GND"),
-    (5, "LDR", "perna 1", "c21 → d21", "Trilho inf. +", "3,3V"),
-    (5, "LDR", "perna 2 (nó)", "c23 → a23", "a14 · GPIO34", "ADC1_CH6 · R 10k b23→b27, a27→GND"),
-    (6, "HX711", "GND", "f60 → j60", "Trilho inf. −", "GND"),
-    (6, "HX711", "DT", "f61 → i61", "j8 · GPIO16", "dados"),
-    (6, "HX711", "SCK", "f62 → i62", "j7 · GPIO4", "clock"),
-    (6, "HX711", "VCC", "f63 → j63", "Trilho inf. +", "3,3V"),
+    (5, "Módulo LDR", "VCC", "f21 → j21", "Trilho inf. +", "3,3V (mesmo trilho de origem)"),
+    (5, "Módulo LDR", "GND", "f22 → j22", "Trilho inf. −", "GND (mesmo trilho de origem)"),
+    (5, "Módulo LDR", "DO", "f23 → i23", "a14 · GPIO34", "Digital LM393 (Active-Low: LOW=Claro)"),
+    (6, "Reed Switch (Vidro)", "Perna 1 (Sinal)", "f58 → i58", "j8 · GPIO16", "Interrupção FALLING (INPUT_PULLUP interno)"),
+    (6, "Reed Switch (Vidro)", "Perna 2 (GND)", "f62 → j62", "Trilho inf. − (bn62)", "GND no trilho inferior (Sem polaridade)"),
     (7, "MQ-135", "VCC", "e45 → a45", "Trilho sup. +", "5V (aquecedor)"),
-    (7, "MQ-135", "GND", "e46 → a46", "Trilho sup. −", "GND"),
+    (7, "MQ-135", "GND", "e46 → a46", "Trilho sup. −", "GND (mesmo trilho superior 5V)"),
     (7, "MQ-135", "AO", "e48 → b48", "R1 10k → nó col.52", "a52 → a13 · GPIO35 (ADC1_CH7)"),
-    (7, "MQ-135", "nó divisor", "c52 → c56", "R2 20k, a56 → GND", "≤ 3,3V no GPIO"),
+    (7, "MQ-135", "nó divisor", "c52 → c56", "R2 20k, a56 → GND Sup", "≤ 3,3V no GPIO (GND no trilho superior)"),
 ]
 
 BOM = [
-    ("1", "ESP32 DevKit V1 (DOIT, 30 pinos, micro-USB)"), ("1", "Protoboard MB-102 830 pontos"),
-    ("1", "BMP280 (GY-BMP280, 6 pinos)"), ("1", "DHT22 / AM2302"), ("1", "LDR 5 mm"),
-    ("1", "HX711 + célula de carga 1 kg"), ("1", "Módulo MQ-135"), ("4", "Resistor 10 kΩ (marrom-preto-laranja)"),
-    ("1", "Resistor 20 kΩ (vermelho-preto-laranja)"), ("~30", "Jumpers macho-macho"), ("1", "Cabo micro-USB de DADOS"),
+    ("1", "ESP32 DevKit V1 (DOIT, 30 pinos, micro-USB)"),
+    ("1", "Protoboard MB-102 830 pontos"),
+    ("1", "Sensor de Pressão e Temperatura BMP280 (I2C, GY-BMP280)"),
+    ("1", "Sensor de Umidade e Temperatura DHT22 / AM2302"),
+    ("1", "Módulo Sensor de Luz LDR Digital (LM393 com saída D0)"),
+    ("1", "Ampola Reed Switch Magnética de 2 pernas / Pluviômetro de Caçamba Basculante"),
+    ("1", "Módulo Sensor de Gases MQ-135"),
+    ("2", "Resistores 10 kΩ (1x pull-up DHT22, 1x divisor R1 MQ-135)"),
+    ("1", "Resistor 20 kΩ (divisor R2 MQ-135)"),
+    ("~22", "Jumpers macho-macho de cobre"),
+    ("1", "Cabo micro-USB de alimentação e dados"),
 ]
 
 
@@ -770,6 +862,7 @@ def build_html(bb_svg: str, sch_svg: str) -> str:
 *{{box-sizing:border-box}}body{{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--txt)}}
 header{{padding:22px 28px;border-bottom:1px solid var(--line);background:linear-gradient(90deg,#0f1720,#132235)}}
 h1{{margin:0;font-size:24px}}header p{{margin:6px 0 0;color:var(--mut)}}
+.mobile-tip{{margin-top:10px;font-size:13px;color:var(--acc);background:#0c2238;padding:8px 12px;border-radius:6px;display:inline-block}}
 .wrap{{display:grid;grid-template-columns:380px 1fr;gap:18px;padding:18px 22px}}
 @media(max-width:1100px){{.wrap{{grid-template-columns:1fr}}}}
 .card{{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}}
@@ -800,12 +893,13 @@ th{{color:var(--mut);font-weight:600}}tbody tr{{cursor:pointer}}tbody tr:hover,t
 .alert.bad{{border-color:var(--bad);background:#2a1414}}.alert.ok{{border-color:var(--ok);background:#0f2a1a}}
 pre{{background:#0b131b;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-size:12.5px;color:#cde7ff}}
 .legend{{display:flex;flex-wrap:wrap;gap:10px;font-size:12.5px;color:var(--mut);margin-top:10px}}
-.legend span::before{{content:"";display:inline-block;width:18px;height:5px;border-radius:3px;margin-right:6px;vertical-align:middle;background:var(--c)}}
+.legend span{{display:inline-flex;align-items:center;gap:6px}}
+.legend span::before{{content:"";display:inline-block;width:18px;height:5px;border-radius:3px;background:var(--c)}}
 .progress{{height:8px;background:#0b131b;border-radius:6px;overflow:hidden;margin:6px 0 14px}}.progress div{{height:100%;background:var(--ok);width:0;transition:.3s}}
 .hint{{color:var(--mut);font-size:12.5px;margin:6px 0 0}}
 </style></head><body>
 <header><h1>🌦️ Yucatan · Guia de Montagem na Protoboard</h1>
-<p>ESP32 DevKit V1 (30 pinos) + BMP280 · DHT22 · LDR · HX711 + célula de carga · MQ-135 — Protoboard MB-102 (830 pontos)</p>
+<p>ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 — Protoboard MB-102 (830 pontos)</p>
 <div class="mobile-tip">🔄 <b>Dica no Celular:</b> Gire o aparelho deitado (horizontal) para ver a protoboard inteira com máxima área útil!</div>
 </header>
 
@@ -828,7 +922,7 @@ pre{{background:#0b131b;border:1px solid var(--line);border-radius:8px;padding:1
     <div class="legend">
       <span style="--c:#e53935">+5V</span><span style="--c:#fb8c00">+3V3</span><span style="--c:#212121;">GND</span>
       <span style="--c:#fdd835">SCL GPIO22</span><span style="--c:#43a047">SDA GPIO21</span><span style="--c:#eceff1">DHT GPIO17</span>
-      <span style="--c:#ffb300">LDR GPIO34</span><span style="--c:#1e88e5">MQ-135 GPIO35</span><span style="--c:#8e24aa">DT GPIO16</span><span style="--c:#00acc1">SCK GPIO4</span>
+      <span style="--c:#ffb300">LDR DO GPIO34</span><span style="--c:#00e5ff">Pluviômetro Reed GPIO16</span><span style="--c:#1e88e5">MQ-135 GPIO35</span>
     </div>
     <p class="hint">Passe o mouse sobre um fio para ver de onde ele sai e para onde vai. Coordenada = <b>linha + coluna</b> (ex.: <code>a14</code> = linha a, coluna 14).</p>
   </main>
@@ -838,24 +932,22 @@ pre{{background:#0b131b;border:1px solid var(--line);border-radius:8px;padding:1
   <section class="card"><h2>Tabela de ligações (furo a furo)</h2>
     <div class="table-wrap"><table><thead><tr><th>Componente</th><th>Pino</th><th>Furo</th><th>Vai para</th><th>Obs.</th></tr></thead><tbody>{rows}</tbody></table></div>
   </section>
-  <section class="card"><h2>Antes de ligar o USB</h2>
-    <div class="alert bad"><b>5V ≠ 3,3V:</b> o trilho de cima (5V) nunca pode encostar no de baixo (3,3V). Teste com multímetro antes de encaixar os sensores.</div>
-    <div class="alert bad"><b>HX711 em 3,3V:</b> alimentado com 5V, o pino DT sai em 5V e pode danificar o GPIO16. O HX711 funciona normalmente de 2,6 a 5,5V.</div>
-    <div class="alert"><b>MQ-135:</b> o aquecedor precisa de 5V, mas o AO pode chegar a 5V. Por isso passa pelo divisor 10k/20k (≈3,3V no máximo) antes do GPIO35. Espere de 1 a 2 min de pré-aquecimento.</div>
-    <div class="alert"><b>Trilho partido:</b> algumas MB-102 têm o trilho cortado no meio (linha vermelha/azul interrompida perto da coluna 30). Se for o seu caso, faça uma ponte com jumpers curtos nos 4 trilhos.</div>
-    <div class="alert"><b>ADC1 apenas:</b> LDR e MQ-135 ficam no GPIO34/35 (ADC1). O ADC2 deixa de funcionar quando o Wi-Fi está ligado.</div>
-    <div class="alert ok"><b>Calor:</b> o MQ-135 está na ponta direita, longe do DHT22/BMP280, para não falsear a temperatura.</div>
+  <section class="card"><h2>Antes de ligar o USB (Regras Críticas)</h2>
+    <div class="alert ok"><b>Coerência de Malha:</b> Os sensores de 3,3V pegam VCC no trilho inferior e descarregam seu GND no trilho inferior. O MQ-135 (5V) pega VCC no trilho superior e descarrega seu GND no trilho superior. Nunca cruze corrente de um trilho para outro!</div>
+    <div class="alert bad"><b>5V ≠ 3,3V:</b> O trilho de cima (+5V) nunca pode ser conectado ao de baixo (+3V3). O ESP32 NÃO tolera 5V nos pinos de GPIO.</div>
+    <div class="alert ok"><b>Módulo LDR Digital (LM393):</b> O sensor é um módulo integrado com comparador LM393 e trimpot. Dispensa resistor externo de 10k! Conecta VCC em 3,3V, GND no terra inferior e o pino DO no GPIO34 (Active-Low).</div>
+    <div class="alert ok"><b>Pluviômetro Reed Switch Direto (Sem HX711):</b> A caçamba basculante possui apenas 2 fios. Conecta entre o GPIO16 e o GND inferior. O ESP32 utiliza <code>INPUT_PULLUP</code> interno. Cada basculada fecha o circuito magnético momentaneamente, gerando um pulso calibrado de 0,25 mm de precipitação. Dispensa célula de carga, placa HX711 e calibração de balança.</div>
+    <div class="alert"><b>MQ-135 e Aquecimento:</b> O sensor MQ-135 necessita de 5V para o filamento de aquecimento (~150mA). A saída AO passa pelo divisor resistivo R1 (10k) e R2 (20k) para que a tensão máxima no GPIO35 não ultrapasse 3,3V. O terra do divisor conecta ao GND do trilho superior.</div>
     <h2 style="margin-top:16px">Lista de material</h2><ul>{bom}</ul>
-    <h2 style="margin-top:16px">Pinos no firmware</h2>
+    <h2 style="margin-top:16px">Pinos no firmware (include/pinout.h)</h2>
 <pre>// include/pinout.h — Yucatan (ESP32 DevKit V1)
-#define PIN_I2C_SDA   21   // BMP280 SDA
-#define PIN_I2C_SCL   22   // BMP280 SCL  (endereço 0x76)
-#define PIN_DHT       17   // DHT22 DATA (TX2)
-#define PIN_HX_DT     16   // HX711 DT   (RX2)
-#define PIN_HX_SCK     4   // HX711 SCK
-#define PIN_LDR       34   // ADC1_CH6
-#define PIN_MQ135     35   // ADC1_CH7 (após divisor 10k/20k)
-#define MQ135_DIV  (30.0f / 20.0f)   // V_AO = V_gpio * 1.5</pre>
+#define PIN_I2C_SDA         21   // BMP280 SDA
+#define PIN_I2C_SCL         22   // BMP280 SCL (addr 0x76)
+#define PIN_DHT_DATA        17   // DHT22 DATA (TX2)
+#define PIN_PLUVIOMETRO_REED 16  // Reed Switch Pluviômetro (INPUT_PULLUP)
+#define CHUVA_MM_POR_PULSO  0.25f// Calibração: 0.25 mm / pulso
+#define PIN_LDR_DO          34   // Módulo LDR Digital DO (LM393 Active-Low)
+#define PIN_MQ135_ANALOG    35   // MQ-135 AO após divisor 10k/20k</pre>
   </section>
 </div>
 
@@ -886,10 +978,24 @@ boxes.forEach(b=>{{b.checked=!!saved[b.dataset.step];b.onchange=()=>{{saved[b.da
 def main() -> None:
     bb = build_breadboard_svg()
     sch = build_schematic_svg()
-    (OUT / "protoboard_yucatan.svg").write_text(bb, encoding="utf-8")
-    (OUT / "esquema_eletrico_yucatan.svg").write_text(sch, encoding="utf-8")
-    (OUT / "guia_montagem.html").write_text(build_html(bb, sch), encoding="utf-8")
-    print("OK ->", OUT)
+    bb_path = OUT / "protoboard_yucatan.svg"
+    sch_path = OUT / "esquema_eletrico_yucatan.svg"
+    html_path = OUT / "guia_montagem.html"
+
+    bb_path.write_text(bb, encoding="utf-8")
+    sch_path.write_text(sch, encoding="utf-8")
+    html_path.write_text(build_html(bb, sch), encoding="utf-8")
+
+    # Renderiza PNGs de alta resolução para visualização direta
+    try:
+        import fitz
+        for name in ["protoboard_yucatan", "esquema_eletrico_yucatan"]:
+            doc = fitz.open(str(OUT / f"{name}.svg"))
+            pix = doc[0].get_pixmap(dpi=150)
+            pix.save(str(OUT / f"{name}.png"))
+        print("OK (SVGs, HTML e PNGs) ->", OUT)
+    except Exception as e:
+        print("OK (SVGs e HTML) ->", OUT, f"(PNG fallback: {e})")
 
 
 if __name__ == "__main__":

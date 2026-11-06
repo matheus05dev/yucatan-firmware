@@ -18,68 +18,223 @@
       "attrs": {}
     },
     {
-      "type": "wokwi-dht22",
-      "id": "dht22",
-      "top": 380,
-      "left": 450,
-      "attrs": { "temperature": "24", "humidity": "62" }
-    },
-    {
       "type": "wokwi-bmp280",
       "id": "bmp280",
       "top": 380,
-      "left": 320,
-      "attrs": { "i2cAddress": "0x76" }
+      "left": 300,
+      "attrs": {
+        "i2cAddress": "0x76"
+      }
+    },
+    {
+      "type": "wokwi-dht22",
+      "id": "dht22",
+      "top": 380,
+      "left": 420,
+      "attrs": {
+        "temperature": "24",
+        "humidity": "62"
+      }
     },
     {
       "type": "wokwi-photoresistor-sensor",
       "id": "ldr",
       "top": 380,
-      "left": 580,
+      "left": 550,
       "attrs": {}
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "pluviometro_reed",
+      "top": 380,
+      "left": 690,
+      "attrs": {
+        "color": "blue",
+        "label": "Caçamba Pluviômetro (Reed Switch - 0.25mm)"
+      }
     },
     {
       "type": "wokwi-potentiometer",
       "id": "mq135_sim",
       "top": -80,
       "left": 680,
-      "attrs": { "label": "MQ-135 (Simulador Gas)" }
-    },
-    {
-      "type": "wokwi-hx711",
-      "id": "hx711",
-      "top": -80,
-      "left": 450,
-      "attrs": {}
+      "attrs": {
+        "label": "MQ-135 (Simulador Gás 5V)"
+      }
     }
   ],
   "connections": [
-    [ "esp:5V", "bb1:tp.1", "red", [ "v-30", "h-80" ] ],
-    [ "esp:3V3", "bb1:bp.1", "orange", [ "v30", "h-80" ] ],
-    [ "esp:GND.1", "bb1:bn.1", "black", [ "v20", "h-40" ] ],
-    [ "bb1:bn.2", "bb1:tn.2", "black", [ "v-350", "h0" ] ],
-    
-    [ "bmp280:VCC", "bb1:bp.10", "orange", [ "v20", "h0" ] ],
-    [ "bmp280:GND", "bb1:bn.10", "black", [ "v20", "h0" ] ],
-    [ "bmp280:SCL", "esp:22", "yellow", [ "v-120", "h-140" ] ],
-    [ "bmp280:SDA", "esp:21", "green", [ "v-140", "h-120" ] ],
-
-    [ "dht22:VCC", "bb1:bp.18", "orange", [ "v20", "h0" ] ],
-    [ "dht22:GND", "bb1:bn.18", "black", [ "v20", "h0" ] ],
-    [ "dht22:SDA", "esp:17", "white", [ "v-160", "h-220" ] ],
-
-    [ "ldr:VCC", "bb1:bp.25", "orange", [ "v20", "h0" ] ],
-    [ "ldr:GND", "bb1:bn.25", "black", [ "v20", "h0" ] ],
-    [ "ldr:AO", "esp:34", "gold", [ "v-200", "h-360" ] ],
-
-    [ "mq135_sim:VCC", "bb1:tp.25", "red", [ "v-20", "h0" ] ],
-    [ "mq135_sim:GND", "bb1:tn.25", "black", [ "v-20", "h0" ] ],
-    [ "mq135_sim:SIG", "esp:35", "cyan", [ "v160", "h-420" ] ],
-
-    [ "hx711:VCC", "bb1:tp.15", "red", [ "v-20", "h0" ] ],
-    [ "hx711:GND", "bb1:tn.15", "black", [ "v-20", "h0" ] ],
-    [ "hx711:DT", "esp:16", "purple", [ "v180", "h-220" ] ],
-    [ "hx711:SCK", "esp:4", "blue", [ "v200", "h-200" ] ]
+    [
+      "esp:5V",
+      "bb1:tp.1",
+      "red",
+      [
+        "v-30",
+        "h-80"
+      ]
+    ],
+    [
+      "esp:GND.2",
+      "bb1:tn.1",
+      "black",
+      [
+        "v-30",
+        "h-60"
+      ]
+    ],
+    [
+      "esp:3V3",
+      "bb1:bp.1",
+      "orange",
+      [
+        "v30",
+        "h-80"
+      ]
+    ],
+    [
+      "esp:GND.1",
+      "bb1:bn.1",
+      "black",
+      [
+        "v20",
+        "h-40"
+      ]
+    ],
+    [
+      "bmp280:VCC",
+      "bb1:bp.10",
+      "orange",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "bmp280:GND",
+      "bb1:bn.10",
+      "black",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "bmp280:SCL",
+      "esp:22",
+      "yellow",
+      [
+        "v-120",
+        "h-140"
+      ]
+    ],
+    [
+      "bmp280:SDA",
+      "esp:21",
+      "green",
+      [
+        "v-140",
+        "h-120"
+      ]
+    ],
+    [
+      "dht22:VCC",
+      "bb1:bp.18",
+      "orange",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "dht22:GND",
+      "bb1:bn.18",
+      "black",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "dht22:SDA",
+      "esp:17",
+      "white",
+      [
+        "v-160",
+        "h-220"
+      ]
+    ],
+    [
+      "ldr:VCC",
+      "bb1:bp.25",
+      "orange",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "ldr:GND",
+      "bb1:bn.25",
+      "black",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "ldr:DO",
+      "esp:34",
+      "gold",
+      [
+        "v-200",
+        "h-360"
+      ]
+    ],
+    [
+      "pluviometro_reed:1.r",
+      "esp:16",
+      "cyan",
+      [
+        "v-180",
+        "h-390"
+      ]
+    ],
+    [
+      "pluviometro_reed:2.l",
+      "bb1:bn.33",
+      "black",
+      [
+        "v20",
+        "h0"
+      ]
+    ],
+    [
+      "mq135_sim:VCC",
+      "bb1:tp.25",
+      "red",
+      [
+        "v-20",
+        "h0"
+      ]
+    ],
+    [
+      "mq135_sim:GND",
+      "bb1:tn.25",
+      "black",
+      [
+        "v-20",
+        "h0"
+      ]
+    ],
+    [
+      "mq135_sim:SIG",
+      "esp:35",
+      "cyan",
+      [
+        "v160",
+        "h-420"
+      ]
+    ]
   ],
   "dependencies": {}
 }

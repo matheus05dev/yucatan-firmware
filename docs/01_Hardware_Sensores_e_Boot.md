@@ -88,6 +88,6 @@ No pacote publicado em `estacao/{UUID}/dados`, o firmware empacota 6 variáveis 
 | `luz_pct` | `int` | Luminosidade relativa | Módulo LDR 3 pinos (LM393 `DO`/`D0`, Active-Low) | `0` a `100 %` |
 | `pressao` | `int` | Pressão barométrica | BMP280 (I2C) / Potenciômetro | `300` a `1200 hPa` |
 | `gas` | `int` | Resistência de gases | MQ-135 | `0` a `50000 Ω` |
-| `chuva_mm` | `int` / `float` | Precipitação acumulada | Célula de Carga HX711 (5kg) | `0.0` a `500.0 mm` |
+| `chuva_mm` | `int` / `float` | Precipitação acumulada | Caçamba Basculante (Reed Switch GPIO16) / Célula HX711 | `0.0` a `500.0 mm` |
 
 > **Nota sobre Conversão de String no HMAC**: Na linha 230 de `estacao.cpp`, as leituras inteiras são formatadas diretamente via `String(valor)` para garantir representação textual idêntica (sem casas decimais espúrias de ponto flutuante como `.00`) quando o Python reconstrói a string `f"{estacao_payload}|{nonce}|{temp}|..."` para verificar o `HMAC-SHA256`.

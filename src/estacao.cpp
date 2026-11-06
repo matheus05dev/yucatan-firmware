@@ -2,11 +2,16 @@
 #include "mbedtls/base64.h"
 #include "mbedtls/gcm.h"
 #include "mbedtls/md.h"
+#include "pinout.h"
+#include <Adafruit_BMP280.h>
 #include <Arduino.h>
 #include <ArduinoJson.h>
+#include <DHT.h>
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <Wire.h>
+#include <math.h>
 #include <time.h>
 
 // ========== CONFIGURAÇÕES DE REDE E SECRETS ==========
@@ -25,6 +30,23 @@ String mac_address = "";
 WiFiClient espClient;
 PubSubClient client(espClient);
 Preferences preferences;
+
+// Instâncias dos Drivers de Hardware dos Sensores Reais
+Adafruit_BMP280 bmp;
+DHT dht(PIN_DHT_DATA, DHT22);
+
+// Pluviômetro de Caçamba Basculante (Reed Switch Digital)
+volatile unsigned long pulsos_chuva_reed = 0;
+volatile unsigned long ultimo_pulso_reed_ms = 0;
+
+void IRAM_ATTR isr_reed_switch() {
+  unsigned long agora = millis();
+  if (agora - ultimo_pulso_reed_ms >
+      80) { // Debounce de 80ms contra repiques mecânicos
+    pulsos_chuva_reed++;
+    ultimo_pulso_reed_ms = agora;
+  }
+}
 
 unsigned long lastMsg = 0;
 int loopCounter = 0;
@@ -197,9 +219,10 @@ RamStats obterEstatisticasRAM() {
   s.heapLivre = ESP.getFreeHeap();
   s.minHeapHistorico = ESP.getMinFreeHeap();
   s.maiorBloco = ESP.getMaxAllocHeap();
-  s.fragmentacao = (s.heapLivre > 0)
-                       ? (100.0f - ((float)s.maiorBloco * 100.0f / (float)s.heapLivre))
-                       : 0.0f;
+  s.fragmentacao =
+      (s.heapLivre > 0)
+          ? (100.0f - ((float)s.maiorBloco * 100.0f / (float)s.heapLivre))
+          : 0.0f;
   s.stackLivre = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
   return s;
 }
@@ -207,28 +230,412 @@ RamStats obterEstatisticasRAM() {
 void imprimirDiagnosticoRAM(const char *contexto = nullptr) {
   RamStats s = obterEstatisticasRAM();
 
-  Serial.println(F("\n┌──────────────────────────── [DIAGNÓSTICO DE RAM] ────────────────────────────┐"));
+  Serial.println(F("\n┌──────────────────────────── [DIAGNÓSTICO DE RAM] "
+                   "────────────────────────────┐"));
   if (contexto) {
     Serial.printf("│ Contexto:           %-56s │\n", contexto);
-    Serial.println(F("├──────────────────────────────────────────────────────────────────────────────┤"));
+    Serial.println(F("├──────────────────────────────────────────────────────"
+                     "────────────────────────┤"));
   }
-  Serial.printf("│ Heap Total:         %7u bytes (%3u KB)                                     │\n",
+  Serial.printf("│ Heap Total:         %7u bytes (%3u KB)                    "
+                "                 │\n",
                 s.heapTotal, s.heapTotal / 1024);
-  Serial.printf("│ Heap Livre Atual:   %7u bytes (%3u KB) [%.1f%% livre]                         │\n",
-                s.heapLivre, s.heapLivre / 1024, ((float)s.heapLivre * 100.0f / (float)s.heapTotal));
-  Serial.printf("│ Menor Heap (Pico):  %7u bytes (%3u KB) [Pior momento desde o boot]         │\n",
+  Serial.printf("│ Heap Livre Atual:   %7u bytes (%3u KB) [%.1f%% livre]     "
+                "                    │\n",
+                s.heapLivre, s.heapLivre / 1024,
+                ((float)s.heapLivre * 100.0f / (float)s.heapTotal));
+  Serial.printf("│ Menor Heap (Pico):  %7u bytes (%3u KB) [Pior momento "
+                "desde o boot]         │\n",
                 s.minHeapHistorico, s.minHeapHistorico / 1024);
-  Serial.printf("│ Maior Bloco Heap:   %7u bytes (%3u KB)                                     │\n",
+  Serial.printf("│ Maior Bloco Heap:   %7u bytes (%3u KB)                    "
+                "                 │\n",
                 s.maiorBloco, s.maiorBloco / 1024);
-  Serial.printf("│ Fragmentação Heap:  %6.2f %%                                                   │\n",
+  Serial.printf("│ Fragmentação Heap:  %6.2f %%                              "
+                "                     │\n",
                 s.fragmentacao);
-  Serial.printf("│ Stack Livre (Task): %7u bytes (%3u KB)                                     │\n",
+  Serial.printf("│ Stack Livre (Task): %7u bytes (%3u KB)                    "
+                "                 │\n",
                 s.stackLivre, s.stackLivre / 1024);
   if (psramFound()) {
-    Serial.printf("│ PSRAM Livre:        %7u / %7u bytes                                  │\n",
+    Serial.printf("│ PSRAM Livre:        %7u / %7u bytes                     "
+                  "             │\n",
                   ESP.getFreePsram(), ESP.getPsramSize());
   }
-  Serial.println(F("└──────────────────────────────────────────────────────────────────────────────┘\n"));
+  Serial.println(F("└────────────────────────────────────────────────────────"
+                   "──────────────────────┘\n"));
+}
+
+// ============================================================================
+// SUBSISTEMA DE SENSORES FÍSICOS REAIS (SEM MOCK ALEATÓRIO)
+// ============================================================================
+struct SensorHealth {
+  bool bmp280_online;
+  uint8_t bmp280_addr;
+  bool dht22_online;
+  bool ldr_online;
+  bool mq135_online;
+  bool reed_online;
+};
+
+SensorHealth sensorHealth = {false, BMP280_I2C_ADDR, false,
+                             false, false,           false};
+
+// Últimas leituras reais válidas (evita envio de NaN sem inventar valores
+// aleatórios)
+int ultima_temperatura_real = 0;
+int ultima_umidade_real = 0;
+int ultima_pressao_real = 1013; // Valor neutro padrão nível do mar apenas se
+                                // BMP280 estiver desconectado
+
+// Diagnóstico elétrico dos fios SDA (GPIO 21) e SCL (GPIO 22):
+// O módulo GY-BMP280 possui resistores de pull-up de 10kΩ para VCC em SDA e SCL.
+// Se ativarmos INPUT_PULLDOWN (~45kΩ) no ESP32 e o pino continuar HIGH (~2.7V),
+// prova que o fio está conectado ao módulo energizado. Se cair para LOW (0V),
+// o fio está desconectado/mau contato ou o BMP280 está sem VCC!
+bool g_sda_pullup_externo = false;
+bool g_scl_pullup_externo = false;
+bool g_i2c_pinos_invertidos = false;
+
+void diagnosticarEletricaI2C() {
+  Wire.end();
+  pinMode(PIN_I2C_SDA, INPUT_PULLDOWN);
+  pinMode(PIN_I2C_SCL, INPUT_PULLDOWN);
+  delayMicroseconds(500);
+  g_sda_pullup_externo = (digitalRead(PIN_I2C_SDA) == HIGH);
+  g_scl_pullup_externo = (digitalRead(PIN_I2C_SCL) == HIGH);
+
+  pinMode(PIN_I2C_SDA, INPUT_PULLUP);
+  pinMode(PIN_I2C_SCL, INPUT_PULLUP);
+}
+
+// Auxiliar para ler Chip ID I2C no registrador 0xD0 (suporta BMP280 0x58 e
+// BME280 0x60)
+uint8_t lerChipIdI2C(uint8_t addr) {
+  Wire.beginTransmission(addr);
+  Wire.write(0xD0);
+  if (Wire.endTransmission(false) != 0) {
+    // Fallback com STOP normal caso o clone não aceite Repeated Start
+    Wire.beginTransmission(addr);
+    Wire.write(0xD0);
+    if (Wire.endTransmission(true) != 0)
+      return 0;
+  }
+  if (Wire.requestFrom(addr, (uint8_t)1) != 1)
+    return 0;
+  return Wire.read();
+}
+
+bool tentarBarramentoBMP280(int pino_sda, int pino_scl) {
+  Wire.end();
+  pinMode(pino_sda, INPUT_PULLUP);
+  pinMode(pino_scl, INPUT_PULLUP);
+  Wire.begin(pino_sda, pino_scl, 100000);
+  Wire.setTimeOut(50);
+
+  uint8_t candidatos[2] = {BMP280_I2C_ADDR, BMP280_I2C_ADDR_ALT};
+  for (uint8_t addr : candidatos) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) {
+      uint8_t chipId = lerChipIdI2C(addr);
+      if (chipId == 0)
+        chipId = BMP280_CHIPID;
+      if (bmp.begin(addr, chipId)) {
+        bmp.setSampling(
+            Adafruit_BMP280::MODE_NORMAL, Adafruit_BMP280::SAMPLING_X2,
+            Adafruit_BMP280::SAMPLING_X16, Adafruit_BMP280::FILTER_X16,
+            Adafruit_BMP280::STANDBY_MS_500);
+        delay(60); // Aguarda a 1ª conversão ADC interna do BMP280 concluir
+        sensorHealth.bmp280_online = true;
+        sensorHealth.bmp280_addr = addr;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+bool tentarInicializarBMP280() {
+  diagnosticarEletricaI2C();
+
+  // 1. Tenta na pinagem oficial (SDA=GPIO 21, SCL=GPIO 22)
+  if (tentarBarramentoBMP280(PIN_I2C_SDA, PIN_I2C_SCL)) {
+    g_i2c_pinos_invertidos = false;
+    return true;
+  }
+
+  // 2. Fallback automático caso SDA e SCL tenham sido invertidos na protoboard
+  if (tentarBarramentoBMP280(PIN_I2C_SCL, PIN_I2C_SDA)) {
+    g_i2c_pinos_invertidos = true;
+    return true;
+  }
+
+  // Restaura barramento padrão para próximos scans
+  Wire.end();
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, 100000);
+  Wire.setTimeOut(50);
+  sensorHealth.bmp280_online = false;
+  return false;
+}
+
+void inicializar_sensores() {
+  Serial.println(F("\n======================================================="
+                   "========================="));
+  Serial.println(
+      F("🌿 [YUCATAN] INICIALIZANDO CAMADA DE SENSORES FÍSICOS REAIS"));
+  Serial.println(F("========================================================="
+                   "======================="));
+
+  // 1. Barramento I2C (BMP280 - Pressão e Temperatura)
+  Serial.printf(
+      "[INIT] Barramento I2C: SDA=GPIO %d | SCL=GPIO %d | Freq=100kHz\n",
+      PIN_I2C_SDA, PIN_I2C_SCL);
+
+  if (tentarInicializarBMP280()) {
+    float p_init_qfe = bmp.readPressure() / 100.0f;
+    float t_init_bmp = bmp.readTemperature();
+    if (isnan(t_init_bmp))
+      t_init_bmp = 25.0f;
+    float p_init_qnh =
+        p_init_qfe *
+        powf(1.0f - (0.0065f * ALTITUDE_LOCAL_METROS) /
+                        (t_init_bmp + (0.0065f * ALTITUDE_LOCAL_METROS) + 273.15f),
+             -5.257f);
+    Serial.printf("  ✓ BMP280 inicializado no endereco I2C 0x%02X%s\n",
+                  sensorHealth.bmp280_addr,
+                  g_i2c_pinos_invertidos
+                      ? " [SDA/SCL INVERTIDOS AUTO-CORRIGIDOS]"
+                      : "");
+    Serial.printf("     -> Pressao Local (QFE): %.1f hPa | Nivel do Mar (QNH): "
+                  "%.1f hPa (Alt. ref: %.0fm)\n",
+                  p_init_qfe, p_init_qnh, ALTITUDE_LOCAL_METROS);
+  } else {
+    Serial.printf("  🔎 Teste Eletrico dos Fios I2C (Pull-up 10k da placa BMP280):\n");
+    Serial.printf("     -> Fio SDA (GPIO %d): %s\n", PIN_I2C_SDA,
+                  g_sda_pullup_externo
+                      ? "CONECTADO (3.3V da placa BMP detectado)"
+                      : "DESCONECTADO / SEM CONTATO (ou BMP sem VCC 3.3V)");
+    Serial.printf("     -> Fio SCL (GPIO %d): %s\n", PIN_I2C_SCL,
+                  g_scl_pullup_externo
+                      ? "CONECTADO (3.3V da placa BMP detectado)"
+                      : "DESCONECTADO / SEM CONTATO (ou BMP sem VCC 3.3V)");
+    Serial.println(F("  ⚠️ BMP280 nao respondeu em 0x76 nem em 0x77. "
+                     "Escaneando barramento I2C..."));
+    int encontrados = 0;
+    for (uint8_t addr = 0x08; addr < 0x78; addr++) {
+      Wire.beginTransmission(addr);
+      if (Wire.endTransmission() == 0) {
+        Serial.printf(
+            "     -> Dispositivo I2C detectado em 0x%02X (ChipID=0x%02X)\n",
+            addr, lerChipIdI2C(addr));
+        encontrados++;
+      }
+    }
+    if (encontrados == 0) {
+      Serial.println(F("     -> Nenhum dispositivo I2C respondeu (verifique "
+                       "fios SDA=GPIO21, SCL=GPIO22, CSB=3V3, VCC=3V3 e GND)."));
+    }
+  }
+
+  // 2. Barramento 1-Wire Digital (DHT22 - Umidade e Temperatura)
+  Serial.printf("[INIT] 1-Wire Digital: DHT22 no GPIO %d\n", PIN_DHT_DATA);
+  dht.begin();
+  delay(1000); // Aguarda estabilização inicial do DHT22
+  float t_init = dht.readTemperature();
+  float h_init = dht.readHumidity();
+  if (!isnan(t_init) && !isnan(h_init)) {
+    sensorHealth.dht22_online = true;
+    ultima_temperatura_real = constrain((int)roundf(t_init), -40, 60);
+    ultima_umidade_real = constrain((int)roundf(h_init), 0, 100);
+    Serial.printf("  ✓ DHT22 lendo dados reais: %.1f °C | %.1f %%\n", t_init,
+                  h_init);
+  } else {
+    sensorHealth.dht22_online = false;
+    Serial.println(F("  ⚠️ DHT22 retornou NaN no boot (verifique alimentacao "
+                     "3V3, GND e DATA no GPIO 17)"));
+  }
+
+  // 3. Conversor ADC 12 bits / Entrada Digital (Módulo LDR 3 pinos D0 e
+  // MQ-135 no ADC1 - imune ao Wi-Fi RF)
+  analogReadResolution(12);
+  analogSetAttenuation(ADC_11db); // Faixa completa de 0 a ~3.3V
+  pinMode(PIN_LDR_DO, INPUT);
+  pinMode(PIN_MQ135_ANALOG, INPUT);
+  sensorHealth.ldr_online = true;
+  sensorHealth.mq135_online = true;
+  int ldr_boot = analogRead(PIN_LDR_DO);
+  int ldr_pct_boot = constrain(100 - ((ldr_boot * 100 + 2047) / 4095), 0, 100);
+  int mq_boot = analogRead(PIN_MQ135_ANALOG);
+  Serial.printf("[INIT] ADC1 12-bit / Modulo LDR D0 Ativo:\n");
+  Serial.printf("  ✓ LDR Modulo 3p (GPIO %d - D0): %s | ADC = %4d / 4095 "
+                "(Luz = %3d %%)\n",
+                PIN_LDR_DO, (ldr_boot < 2048) ? "LOW (Claro)" : "HIGH (Escuro)",
+                ldr_boot, ldr_pct_boot);
+  Serial.printf("  ✓ MQ-135 (GPIO %d): ADC bruto = %4d / 4095 (V_GPIO=%.2fV "
+                "| V_AO=%.2fV)\n",
+                PIN_MQ135_ANALOG, mq_boot, (mq_boot / 4095.0f) * 3.3f,
+                (mq_boot / 4095.0f) * 3.3f * MQ135_VOLTAGE_DIVIDER_RATIO);
+
+  // 4. Pluviômetro de Caçamba Basculante (Reed Switch Digital)
+  pinMode(PIN_PLUVIOMETRO_REED, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_PLUVIOMETRO_REED), isr_reed_switch,
+                  FALLING);
+  sensorHealth.reed_online = true;
+  Serial.printf("[INIT] Pluviometro Caçamba Basculante (Reed Switch): GPIO "
+                "%d pronto (INPUT_PULLUP | FALLING)\n",
+                PIN_PLUVIOMETRO_REED);
+  Serial.printf(
+      "  ✓ Calibracao: 1 pulso (basculamento) = %.2f mm de chuva acumulada\n",
+      CHUVA_MM_POR_PULSO);
+
+  Serial.println(F("========================================================="
+                   "=======================\n"));
+}
+
+// Leitura real do DHT22 (com fallback térmico no BMP280 caso o DHT22 falhe,
+// sem valores aleatórios)
+void obter_temperatura_e_umidade(int &temperatura, int &umidade,
+                                 float &temp_raw, float &umid_raw) {
+  temp_raw = dht.readTemperature();
+  umid_raw = dht.readHumidity();
+
+  if (!isnan(temp_raw) && !isnan(umid_raw)) {
+    sensorHealth.dht22_online = true;
+    ultima_temperatura_real = constrain((int)roundf(temp_raw), -40, 60);
+    ultima_umidade_real = constrain((int)roundf(umid_raw), 0, 100);
+  } else {
+    sensorHealth.dht22_online = false;
+    // Se o BMP280 estiver online, aproveita o termômetro real interno do
+    // BMP280
+    if (sensorHealth.bmp280_online) {
+      float bmp_t = bmp.readTemperature();
+      if (!isnan(bmp_t) && bmp_t > -40.0f && bmp_t < 85.0f) {
+        temp_raw = bmp_t;
+        ultima_temperatura_real = constrain((int)roundf(bmp_t), -40, 60);
+      }
+    }
+  }
+
+  temperatura = ultima_temperatura_real;
+  umidade = ultima_umidade_real;
+}
+
+/**
+ * Equação Hipsométrica Internacional (OMM / ICAO):
+ * Reduz a pressão barométrica absoluta local (QFE, ex: 942.6 hPa em Sorocaba)
+ * para a pressão equivalente ao Nível do Mar (QNH, ex: 1014.1 hPa dos satélites/METAR),
+ * compensando a altitude local (h = 625m) e a temperatura real do ar (T em °C).
+ *
+ * Fórmula: P_QNH = P_QFE * (1 - (0.0065 * h) / (T + 0.0065 * h + 273.15)) ^ (-5.257)
+ */
+float calcularPressaoNivelDoMarQNH(float pressao_qfe_hpa, float temp_c,
+                                   float altitude_m = ALTITUDE_LOCAL_METROS) {
+  if (isnan(temp_c) || temp_c < -40.0f || temp_c > 60.0f) {
+    temp_c = 25.0f; // Fallback térmico padrão caso termômetro ainda não tenha lido
+  }
+  float gradiente = 0.0065f * altitude_m;
+  float base = 1.0f - (gradiente / (temp_c + gradiente + 273.15f));
+  return pressao_qfe_hpa * powf(base, -5.257f);
+}
+
+/**
+ * Fórmula Barométrica Internacional Inversa:
+ * Estima a altitude física (metros acima do nível do mar) a partir da pressão
+ * absoluta local (QFE) comparada à pressão ao nível do mar (QNH).
+ */
+float calcularAltitudeBarometrica(float pressao_qfe_hpa,
+                                  float pressao_qnh_ref_hpa = PRESSAO_NIVEL_MAR_PADRAO) {
+  if (pressao_qfe_hpa <= 0.0f || pressao_qnh_ref_hpa <= 0.0f)
+    return 0.0f;
+  return 44330.0f * (1.0f - powf(pressao_qfe_hpa / pressao_qnh_ref_hpa, 0.1903f));
+}
+
+// Leitura real da pressão barométrica via BMP280 (I2C) com redução Hipsométrica ao Nível do Mar (QNH)
+int obter_pressao_barometrica(float temp_ambiente_c, float &pressao_qfe_raw_out,
+                              float &pressao_qnh_out, float &altitude_est_out) {
+  if (!sensorHealth.bmp280_online) {
+    tentarInicializarBMP280(); // Tenta reconectar caso o cabo tenha sido
+                               // ajustado com o ESP ligado
+  }
+
+  if (sensorHealth.bmp280_online) {
+    float p_pa = bmp.readPressure();
+    if (!isnan(p_pa) && p_pa > 30000.0f && p_pa < 120000.0f) {
+      pressao_qfe_raw_out = p_pa / 100.0f; // Pressão local real na bancada (ex: 942.6 hPa)
+      float t_ref = !isnan(temp_ambiente_c) ? temp_ambiente_c : bmp.readTemperature();
+      pressao_qnh_out = calcularPressaoNivelDoMarQNH(
+          pressao_qfe_raw_out, t_ref, ALTITUDE_LOCAL_METROS);
+      altitude_est_out = calcularAltitudeBarometrica(pressao_qfe_raw_out, pressao_qnh_out);
+
+      // Envia a pressão reduzida ao nível do mar (QNH ~1014 hPa, padrão Satélite/METAR)
+      ultima_pressao_real = constrain((int)roundf(pressao_qnh_out), 300, 1200);
+      return ultima_pressao_real;
+    } else {
+      sensorHealth.bmp280_online = false;
+    }
+  }
+
+  pressao_qfe_raw_out = (float)ultima_pressao_real;
+  pressao_qnh_out = (float)ultima_pressao_real;
+  altitude_est_out = ALTITUDE_LOCAL_METROS;
+  return ultima_pressao_real;
+}
+
+// Leitura real do Módulo LDR de 3 pinos (VCC, GND, DO/D0) no GPIO 34
+// No comparador LM393 do módulo, a lógica é Active-Low:
+// - Claro (luz acima do limiar do trimpot): D0 = LOW (~0V, ADC ~ 0)   -> 100%
+// - Escuro (sombra/noite):                  D0 = HIGH (~3.3V, ADC ~ 4095) ->
+// 0%
+int obter_luminosidade_pct(int &raw_adc_out) {
+  raw_adc_out = analogRead(PIN_LDR_DO);
+  int pct = 100 - ((raw_adc_out * 100 + 2047) / 4095);
+  return constrain(pct, 0, 100);
+}
+
+/**
+ * Lê a tensão analógica no ADC1 (GPIO 35), calcula a resistência do sensor
+ * (Rs) e aplica a curva característica de transferência para converter em PPM
+ * real.
+ */
+int obter_qualidade_ar_gas(int &raw_adc_out, float &tensao_ao_out) {
+  raw_adc_out = analogRead(PIN_MQ135_ANALOG);
+
+  // Converte a leitura do ADC (0..4095) para a tensão lida no pino do ESP32
+  // (0..3.3V)
+  float tensao_gpio = ((float)raw_adc_out / 4095.0f) * 3.3f;
+
+  // Reconstrói a tensão analógica real de saída do módulo MQ-135
+  // (considerando o divisor de tensão para 5V)
+  tensao_ao_out = tensao_gpio * MQ135_VOLTAGE_DIVIDER_RATIO;
+
+  // Proteção contra divisão por zero ou saturação do sensor (range útil: 0.1V
+  // a 4.9V)
+  float tensao_clamped = constrain(tensao_ao_out, 0.1f, 4.9f);
+
+  // 1. Calcula a resistência instantânea do sensor (Rs) pela lei de Ohm no
+  // divisor
+  //    Rs = RL * (Vcc - Vout) / Vout
+  float rs = MQ135_RLOAD * ((5.0f - tensao_clamped) / tensao_clamped);
+
+  // 2. Calcula a razão Rs / R0
+  float ratio = rs / MQ135_R0_CLEAN_AIR;
+  if (ratio <= 0.0001f)
+    ratio = 0.0001f;
+
+  // 3. Aplica a equação da curva exponencial: PPM = A * (Rs / R0) ^ B
+  float ppm = MQ135_PARA * pow(ratio, MQ135_PARB);
+
+  // 4. Limita entre 400 ppm (ar exterior mais puro do planeta) e 10.000 ppm
+  // (fumaça densa)
+  int ppm_final = constrain((int)round(ppm), 400, 10000);
+
+  return ppm_final;
+}
+
+// Leitura real do Pluviômetro de Caçamba Basculante (Reed Switch)
+int obter_chuva_acumulada_mm(float &chuva_mm_float_out) {
+  chuva_mm_float_out = (float)pulsos_chuva_reed * CHUVA_MM_POR_PULSO;
+  int mm = (int)roundf(chuva_mm_float_out);
+  return constrain(mm, 0, 500);
 }
 
 void setup() {
@@ -245,6 +652,8 @@ void setup() {
   Serial.println("======================================");
   Serial.println("📡 NOME DA ESTAÇÃO LÓGICA: " + station_id);
   Serial.println("======================================");
+
+  inicializar_sensores();
 
   connectWiFi();
 
@@ -273,13 +682,89 @@ void loop() {
       strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
     }
 
-    // 1. Dados Basicos de Clima
-    int temperatura = 24 + random(-1, 2);
-    int umidade = 62 + random(-2, 3);
-    int luz_pct = 75;
-    int pressao = 1015 + random(-1, 2);
-    int gas = 0;
-    int chuva_mm = 0; // Usando INT para bater limpo com a string no Python
+    // 1. Aquisição Direta dos Sensores Físicos Reais
+    int temperatura = 0, umidade = 0;
+    float temp_raw = NAN, umid_raw = NAN;
+    obter_temperatura_e_umidade(temperatura, umidade, temp_raw, umid_raw);
+
+    int ldr_raw = 0;
+    int luz_pct = obter_luminosidade_pct(ldr_raw);
+
+    float pressao_qfe_raw = 0.0f;
+    float pressao_qnh_raw = 0.0f;
+    float altitude_est_m = ALTITUDE_LOCAL_METROS;
+    int pressao = obter_pressao_barometrica(temp_raw, pressao_qfe_raw,
+                                            pressao_qnh_raw, altitude_est_m);
+
+    int mq_raw = 0;
+    float mq_volts = 0.0f;
+    int gas = obter_qualidade_ar_gas(mq_raw, mq_volts);
+
+    float chuva_mm_float = 0.0f;
+    int chuva_mm = obter_chuva_acumulada_mm(chuva_mm_float);
+
+    char statusDht[44];
+    if (sensorHealth.dht22_online) {
+      snprintf(statusDht, sizeof(statusDht), "DHT22 Real (%.1fC / %.1f%%)",
+               temp_raw, umid_raw);
+    } else if (sensorHealth.bmp280_online && !isnan(temp_raw)) {
+      snprintf(statusDht, sizeof(statusDht),
+               "DHT22 Offline -> Temp via BMP280");
+    } else {
+      snprintf(statusDht, sizeof(statusDht),
+               "DHT22 Offline (Verifique GPIO %d)", PIN_DHT_DATA);
+    }
+
+    char statusBmp[44];
+    char statusAlt[44];
+    if (sensorHealth.bmp280_online) {
+      snprintf(statusBmp, sizeof(statusBmp),
+               "QFE Local: %.1fhPa | QNH: %.1fhPa (0x%02X)", pressao_qfe_raw,
+               pressao_qnh_raw, sensorHealth.bmp280_addr);
+      snprintf(statusAlt, sizeof(statusAlt),
+               "Hipsometrica ISA (Delta P=%.1f hPa)",
+               pressao_qnh_raw - pressao_qfe_raw);
+    } else {
+      snprintf(statusBmp, sizeof(statusBmp),
+               "Offline [SDA21:%s SCL22:%s]",
+               g_sda_pullup_externo ? "3V3" : "0V!",
+               g_scl_pullup_externo ? "3V3" : "0V!");
+      snprintf(statusAlt, sizeof(statusAlt),
+               "BMP280 Offline (Cota fixa %.0fm)", ALTITUDE_LOCAL_METROS);
+    }
+
+    char statusLdr[44];
+    snprintf(statusLdr, sizeof(statusLdr), "LDR D0 GPIO %02d (%s | ADC=%4d)",
+             PIN_LDR_DO, (ldr_raw < 2048) ? "LOW=Claro" : "HIGH=Escuro",
+             ldr_raw);
+
+    char statusMq[44];
+    snprintf(statusMq, sizeof(statusMq), "MQ-135 GPIO %02d (ADC=%4d | %.2fV)",
+             PIN_MQ135_ANALOG, mq_raw, mq_volts);
+
+    char statusChuva[44];
+    snprintf(statusChuva, sizeof(statusChuva),
+             "ReedSwitch GPIO %02d (P=%lu | %.2fmm)", PIN_PLUVIOMETRO_REED,
+             pulsos_chuva_reed, chuva_mm_float);
+
+    Serial.println(F("┌──────────────────────── [TELEMETRIA METEOROLÓGICA] "
+                     "────────────────────────┐"));
+    Serial.printf("│ Horario (NTP):      %-54s │\n", timeStr);
+    Serial.printf("│ Temperatura:        %4d °C   [%-42s] │\n", temperatura,
+                  statusDht);
+    Serial.printf("│ Umidade Relativa:   %4d %%    [%-42s] │\n", umidade,
+                  statusDht);
+    Serial.printf("│ Luminosidade:       %4d %%    [%-42s] │\n", luz_pct,
+                  statusLdr);
+    Serial.printf("│ Pressão (Nível Mar):%4d hPa  [%-42s] │\n", pressao,
+                  statusBmp);
+    Serial.printf("│ Altitude Barom.:    %4d m    [%-42s] │\n",
+                  (int)roundf(altitude_est_m), statusAlt);
+    Serial.printf("│ Qualidade do Ar:    %4d ppm  [%-42s] │\n", gas, statusMq);
+    Serial.printf("│ Pluviometria:       %4d mm   [%-42s] │\n", chuva_mm,
+                  statusChuva);
+    Serial.println(F("└────────────────────────────────────────────────────"
+                     "────────────────────────┘"));
 
     // Injetando no arquivo JSON
     doc["station_id"] = station_id;
@@ -296,19 +781,28 @@ void loop() {
       imprimirDiagnosticoRAM("Antes do Scan Wi-Fi");
       Serial.println(
           "\n🔎 Escaneando redes locais para Triangulacao Segura...");
-      // scanNetworks(async=false, show_hidden=true, passive=false, max_ms_per_chan=300)
-      // - show_hidden=true: captura APs corporativos com SSID oculto (comuns em campi como UNIP)
-      // - max_ms_per_chan=300ms: dwell time estendido garantindo 2 a 3 janelas de beacon (TBTT 102.4ms)
+      // scanNetworks(async=false, show_hidden=true, passive=false,
+      // max_ms_per_chan=300)
+      // - show_hidden=true: captura APs corporativos com SSID oculto
+      // (comuns em campi como UNIP)
+      // - max_ms_per_chan=300ms: dwell time estendido garantindo 2 a 3
+      // janelas de beacon (TBTT 102.4ms)
       int numRotas = WiFi.scanNetworks(false, true, false, 300);
 
       if (numRotas > 0) {
-        Serial.printf("\n📡 [RAW SCAN] Total de redes detectadas antes da deduplicacao: %d\n", numRotas);
-        Serial.println("----------------------------------------------------------------------");
+        Serial.printf("\n📡 [RAW SCAN] Total de redes detectadas antes da "
+                      "deduplicacao: %d\n",
+                      numRotas);
+        Serial.println("---------------------------------------------------"
+                       "-------------------");
         for (int i = 0; i < numRotas; i++) {
-          Serial.printf("  [%02d] BSSID: %s | RSSI: %4d dBm | Ch: %2d | SSID: %s\n",
-                        i + 1, WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i), WiFi.SSID(i).c_str());
+          Serial.printf(
+              "  [%02d] BSSID: %s | RSSI: %4d dBm | Ch: %2d | SSID: %s\n",
+              i + 1, WiFi.BSSIDstr(i).c_str(), WiFi.RSSI(i), WiFi.channel(i),
+              WiFi.SSID(i).c_str());
         }
-        Serial.println("----------------------------------------------------------------------\n");
+        Serial.println("---------------------------------------------------"
+                       "-------------------\n");
 
         JsonDocument doc_loc;
         doc_loc["station_id"] = station_id;
@@ -320,7 +814,9 @@ void loop() {
         int aps_count = 0;
 
         for (int i = 0; i < numRotas; ++i) {
-          if (aps_count >= 64) break; // Trava de complexidade: atinge capacidade maxima sem desperdicio de CPU
+          if (aps_count >= 64)
+            break; // Trava de complexidade: atinge capacidade maxima sem
+                   // desperdicio de CPU
 
           uint8_t *m1 = WiFi.BSSID(i);
           int32_t rssi_atual = WiFi.RSSI(i);
@@ -335,7 +831,8 @@ void loop() {
                  m1[3] == m2[3] && m1[4] == m2[4]);
 
             // Regra B: Enterprise APs (Cisco/Aruba)
-            // Primeiro octeto ignora o bit U/L (0x02) com a mascara 0xFD; octetos 1 a 5 batem estritamente
+            // Primeiro octeto ignora o bit U/L (0x02) com a mascara 0xFD;
+            // octetos 1 a 5 batem estritamente
             bool regra_enterprise =
                 ((m1[0] & 0xFD) == (m2[0] & 0xFD) && m1[1] == m2[1] &&
                  m1[2] == m2[2] && m1[3] == m2[3] && m1[4] == m2[4] &&
@@ -343,10 +840,12 @@ void loop() {
 
             if (regra_residencial || regra_enterprise) {
               is_clone_virtual = true;
-              Serial.printf("  ⚠️ Clone Filtrado: %s (\"%s\", %d dBm) colidiu via [%s] com %02X:%02X:%02X:%02X:%02X:%02X (%d dBm)\n",
-                            WiFi.BSSIDstr(i).c_str(), WiFi.SSID(i).c_str(), rssi_atual,
-                            regra_residencial ? "Regra Residencial" : "Regra Enterprise",
-                            m2[0], m2[1], m2[2], m2[3], m2[4], m2[5], rssi_salvos[j]);
+              Serial.printf(
+                  "  ⚠️ Clone Filtrado: %s (\"%s\", %d dBm) colidiu via "
+                  "[%s] com %02X:%02X:%02X:%02X:%02X:%02X (%d dBm)\n",
+                  WiFi.BSSIDstr(i).c_str(), WiFi.SSID(i).c_str(), rssi_atual,
+                  regra_residencial ? "Regra Residencial" : "Regra Enterprise",
+                  m2[0], m2[1], m2[2], m2[3], m2[4], m2[5], rssi_salvos[j]);
               // Se o sinal atual for mais forte, atualiza
               if (rssi_atual > rssi_salvos[j]) {
                 memcpy(macs_salvos[j], m1, 6);
@@ -363,8 +862,10 @@ void loop() {
           }
         }
 
-        Serial.printf("\n📊 Deduplicacao concluida: %d redes unicas mantidas (de %d brutas, %d descartadas como clones virtuais)\n\n",
-                      aps_count, numRotas, numRotas - aps_count);
+        Serial.printf(
+            "\n📊 Deduplicacao concluida: %d redes unicas mantidas (de %d "
+            "brutas, %d descartadas como clones virtuais)\n\n",
+            aps_count, numRotas, numRotas - aps_count);
 
         // Extração dos Top 10 utilizando Min-Heap fixa na Stack O(N log K)
         int top_n = (aps_count < 10) ? aps_count : 10;
@@ -418,8 +919,8 @@ void loop() {
           }
         }
 
-        // Heap Sort: Extrai de trás pra frente garantindo ordem do Mais Forte
-        // pro Mais Fraco
+        // Heap Sort: Extrai de trás pra frente garantindo ordem do Mais
+        // Forte pro Mais Fraco
         for (int i = top_n - 1; i >= 0; i--) {
           int32_t temp_r = heap_rssi[0];
           heap_rssi[0] = heap_rssi[i];
@@ -444,12 +945,13 @@ void loop() {
           roteador["macAddress"] = String(macStr);
           roteador["signalStrength"] = heap_rssi[k];
 
-          Serial.printf("  #%02d | MAC: %s | RSSI: %4d dBm\n", k + 1, macStr, heap_rssi[k]);
+          Serial.printf("  #%02d | MAC: %s | RSSI: %4d dBm\n", k + 1, macStr,
+                        heap_rssi[k]);
         }
         Serial.println("----------------------------------------------");
 
-        Serial.print(
-            "✅ Redes unicas enviadas no payload (Top 10 via Min-Heap O(N log K)): ");
+        Serial.print("✅ Redes unicas enviadas no payload (Top 10 via "
+                     "Min-Heap O(N log K)): ");
         Serial.println(top_n);
 
         String plainLoc;
@@ -512,12 +1014,15 @@ void loop() {
       Serial.println("[ERRO] MQTT Negou o pacote.");
     }
 
-    // 5. Telemetria e Monitoramento de Memória RAM (Heap, Pico e Fragmentação)
-    Serial.printf("🧠 [RAM] Heap Livre: %7u B (~%3u KB) | Mín Histórico: %7u B | Maior Bloco: %7u B\n\n",
+    // 5. Telemetria e Monitoramento de Memória RAM (Heap, Pico e
+    // Fragmentação)
+    Serial.printf("🧠 [RAM] Heap Livre: %7u B (~%3u KB) | Mín Histórico: "
+                  "%7u B | Maior Bloco: %7u B\n\n",
                   ESP.getFreeHeap(), ESP.getFreeHeap() / 1024,
                   ESP.getMinFreeHeap(), ESP.getMaxAllocHeap());
 
-    // A cada 30 ciclos (~5 minutos), exibe a tabela completa de saúde da memória
+    // A cada 30 ciclos (~5 minutos), exibe a tabela completa de saúde da
+    // memória
     if (loopCounter % 30 == 0) {
       imprimirDiagnosticoRAM("Checkup Periódico (Loop)");
     }
