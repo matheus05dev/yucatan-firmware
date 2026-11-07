@@ -10,8 +10,10 @@
 #define PIN_I2C_SCL              22      // GPIO 22 (D22) -> Coluna 16 (j16)
 #define BMP280_I2C_ADDR          0x76    // Endereço I2C padrão (SDO no GND)
 #define BMP280_I2C_ADDR_ALT      0x77    // Endereço I2C alternativo (SDO em VCC/flutuante)
-#define ALTITUDE_LOCAL_METROS    625.0f  // Altitude topográfica média (UNIP Sorocaba / Éden ~625m)
-#define PRESSAO_NIVEL_MAR_PADRAO 1013.25f // Pressão atmosférica padrão ISA ao nível do mar (hPa)
+// NOTA ARQUITETURAL: O firmware envia diretamente a Pressão Absoluta Local (QFE).
+// A redução QNH agora é calculada dinamicamente pelo Backend através da altitude de geolocalização.
+#define ALTITUDE_LOCAL_METROS    625.0f  // [Referência/Fallback] Altitude média UNIP Sorocaba (~625m)
+#define PRESSAO_NIVEL_MAR_PADRAO 1013.25f // [Referência] Pressão padrão ISA ao nível do mar (hPa)
 
 // 2. Barramento 1-Wire Digital (DHT22 - Umidade e Temperatura)
 #define PIN_DHT_DATA             17      // GPIO 17 (TX2) -> Coluna 9 (j9)

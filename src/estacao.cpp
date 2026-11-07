@@ -392,22 +392,13 @@ void inicializar_sensores() {
 
   if (tentarInicializarBMP280()) {
     float p_init_qfe = bmp.readPressure() / 100.0f;
-    float t_init_bmp = bmp.readTemperature();
-    if (isnan(t_init_bmp))
-      t_init_bmp = 25.0f;
-    float p_init_qnh =
-        p_init_qfe *
-        powf(1.0f - (0.0065f * ALTITUDE_LOCAL_METROS) /
-                        (t_init_bmp + (0.0065f * ALTITUDE_LOCAL_METROS) + 273.15f),
-             -5.257f);
     Serial.printf("  ✓ BMP280 inicializado no endereco I2C 0x%02X%s\n",
                   sensorHealth.bmp280_addr,
                   g_i2c_pinos_invertidos
                       ? " [SDA/SCL INVERTIDOS AUTO-CORRIGIDOS]"
                       : "");
-    Serial.printf("     -> Pressao Local (QFE): %.1f hPa | Nivel do Mar (QNH): "
-                  "%.1f hPa (Alt. ref: %.0fm)\n",
-                  p_init_qfe, p_init_qnh, ALTITUDE_LOCAL_METROS);
+    Serial.printf("     -> Pressao Absoluta (QFE): %.1f hPa (Envio direto ao Backend para calculo de QNH)\n",
+                  p_init_qfe);
   } else {
     Serial.printf("  🔎 Teste Eletrico dos Fios I2C (Pull-up 10k da placa BMP280):\n");
     Serial.printf("     -> Fio SDA (GPIO %d): %s\n", PIN_I2C_SDA,
@@ -549,9 +540,11 @@ float calcularAltitudeBarometrica(float pressao_qfe_hpa,
   return 44330.0f * (1.0f - powf(pressao_qfe_hpa / pressao_qnh_ref_hpa, 0.1903f));
 }
 
-// Leitura real da pressão barométrica via BMP280 (I2C) com redução Hipsométrica ao Nível do Mar (QNH)
-int obter_pressao_barometrica(float temp_ambiente_c, float &pressao_qfe_raw_out,
-                              float &pressao_qnh_out, float &altitude_est_out) {
+// Leitura real da pressão barométrica via BMP280 (I2C)
+// Envia diretamente a Pressão Absoluta Local da Bancada (QFE em hPa).
+// A redução ao Nível do Mar (QNH) é calculada exclusivamente no Backend (FastAPI),
+// garantindo precisão com a altitude dinâmica resolvida por geolocalização.
+int obter_pressao_barometrica(float &pressao_qfe_raw_out) {
   if (!sensorHealth.bmp280_online) {
     tentarInicializarBMP280(); // Tenta reconectar caso o cabo tenha sido
                                // ajustado com o ESP ligado
@@ -560,14 +553,10 @@ int obter_pressao_barometrica(float temp_ambiente_c, float &pressao_qfe_raw_out,
   if (sensorHealth.bmp280_online) {
     float p_pa = bmp.readPressure();
     if (!isnan(p_pa) && p_pa > 30000.0f && p_pa < 120000.0f) {
-      pressao_qfe_raw_out = p_pa / 100.0f; // Pressão local real na bancada (ex: 942.6 hPa)
-      float t_ref = !isnan(temp_ambiente_c) ? temp_ambiente_c : bmp.readTemperature();
-      pressao_qnh_out = calcularPressaoNivelDoMarQNH(
-          pressao_qfe_raw_out, t_ref, ALTITUDE_LOCAL_METROS);
-      altitude_est_out = calcularAltitudeBarometrica(pressao_qfe_raw_out, pressao_qnh_out);
+      pressao_qfe_raw_out = p_pa / 100.0f; // Pressão local real na bancada (QFE ex: 942.6 hPa)
 
-      // Envia a pressão reduzida ao nível do mar (QNH ~1014 hPa, padrão Satélite/METAR)
-      ultima_pressao_real = constrain((int)roundf(pressao_qnh_out), 300, 1200);
+      // Envia a pressão absoluta local (QFE) para o backend
+      ultima_pressao_real = constrain((int)roundf(pressao_qfe_raw_out), 300, 1200);
       return ultima_pressao_real;
     } else {
       sensorHealth.bmp280_online = false;
@@ -575,8 +564,6 @@ int obter_pressao_barometrica(float temp_ambiente_c, float &pressao_qfe_raw_out,
   }
 
   pressao_qfe_raw_out = (float)ultima_pressao_real;
-  pressao_qnh_out = (float)ultima_pressao_real;
-  altitude_est_out = ALTITUDE_LOCAL_METROS;
   return ultima_pressao_real;
 }
 
@@ -691,10 +678,7 @@ void loop() {
     int luz_pct = obter_luminosidade_pct(ldr_raw);
 
     float pressao_qfe_raw = 0.0f;
-    float pressao_qnh_raw = 0.0f;
-    float altitude_est_m = ALTITUDE_LOCAL_METROS;
-    int pressao = obter_pressao_barometrica(temp_raw, pressao_qfe_raw,
-                                            pressao_qnh_raw, altitude_est_m);
+    int pressao = obter_pressao_barometrica(pressao_qfe_raw);
 
     int mq_raw = 0;
     float mq_volts = 0.0f;
@@ -716,21 +700,15 @@ void loop() {
     }
 
     char statusBmp[44];
-    char statusAlt[44];
     if (sensorHealth.bmp280_online) {
       snprintf(statusBmp, sizeof(statusBmp),
-               "QFE Local: %.1fhPa | QNH: %.1fhPa (0x%02X)", pressao_qfe_raw,
-               pressao_qnh_raw, sensorHealth.bmp280_addr);
-      snprintf(statusAlt, sizeof(statusAlt),
-               "Hipsometrica ISA (Delta P=%.1f hPa)",
-               pressao_qnh_raw - pressao_qfe_raw);
+               "QFE Bancada: %.1fhPa (0x%02X)", pressao_qfe_raw,
+               sensorHealth.bmp280_addr);
     } else {
       snprintf(statusBmp, sizeof(statusBmp),
                "Offline [SDA21:%s SCL22:%s]",
                g_sda_pullup_externo ? "3V3" : "0V!",
                g_scl_pullup_externo ? "3V3" : "0V!");
-      snprintf(statusAlt, sizeof(statusAlt),
-               "BMP280 Offline (Cota fixa %.0fm)", ALTITUDE_LOCAL_METROS);
     }
 
     char statusLdr[44];
@@ -756,10 +734,10 @@ void loop() {
                   statusDht);
     Serial.printf("│ Luminosidade:       %4d %%    [%-42s] │\n", luz_pct,
                   statusLdr);
-    Serial.printf("│ Pressão (Nível Mar):%4d hPa  [%-42s] │\n", pressao,
+    Serial.printf("│ Pressão Local (QFE):%4d hPa  [%-42s] │\n", pressao,
                   statusBmp);
-    Serial.printf("│ Altitude Barom.:    %4d m    [%-42s] │\n",
-                  (int)roundf(altitude_est_m), statusAlt);
+    Serial.printf("│ Redução QNH:        (Backend)[%-42s] │\n",
+                  "Delegado à Nuvem via Altitude Real");
     Serial.printf("│ Qualidade do Ar:    %4d ppm  [%-42s] │\n", gas, statusMq);
     Serial.printf("│ Pluviometria:       %4d mm   [%-42s] │\n", chuva_mm,
                   statusChuva);
