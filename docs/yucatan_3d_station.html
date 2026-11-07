@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yucatan — Gêmeo Digital 3D da Estação (Hardware + Firmware + API)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Inter', sans-serif; overflow: hidden; user-select: none; }
+  .mono { font-family: 'JetBrains Mono', monospace; }
+  ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 4px; }
+  .step { transition: all .25s; }
+  .step.on { border-color: #10b981; background: rgba(16,185,129,.15); color: #a7f3d0; }
+  .step.err { border-color: #ef4444; background: rgba(239,68,68,.15); color: #fecaca; }
+  body.cine .ui { display: none !important; }
+</style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen relative">
+<div id="cv" class="absolute inset-0"></div>
+
+<!-- HEADER -->
+<header class="ui absolute top-3 left-3 right-3 z-10 flex flex-wrap justify-between gap-2 pointer-events-none">
+  <div class="pointer-events-auto bg-slate-900/90 border border-slate-700/60 rounded-xl px-4 py-2 shadow-xl">
+    <h1 class="text-sm font-semibold">Estação Yucatan — Gêmeo Digital 3D <span class="ml-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">escala 1:1 (cm)</span></h1>
+    <p class="text-[11px] text-slate-400 font-mono">DOIT ESP32 (30p) · 2× protoboard 400 · BMP280 · DHT22 · LDR · MQ-135 · Pluviômetro + Servo SG90 Dreno · PowerBank 5V</p>
+  </div>
+  <div class="pointer-events-auto bg-slate-900/90 border border-slate-700/60 rounded-xl p-1.5 shadow-xl flex flex-wrap items-center gap-1 text-xs font-mono">
+    <button class="px-2 py-1 rounded hover:bg-slate-800" onclick="view('iso')">Iso</button>
+    <button class="px-2 py-1 rounded hover:bg-slate-800" onclick="view('board')">Placa</button>
+    <button class="px-2 py-1 rounded hover:bg-slate-800" onclick="view('rain')">Pluviômetro + Dreno</button>
+    <button class="px-2 py-1 rounded hover:bg-slate-800" onclick="view('power')">PowerBank</button>
+    <button class="px-2 py-1 rounded hover:bg-slate-800" onclick="view('top')">Topo</button>
+    <button id="bExp" class="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300" onclick="toggleExplode()">Explodida</button>
+    <button class="px-2 py-1 rounded bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-300" onclick="cinematic()">Modo cinema</button>
+    <button class="px-2 py-1 rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/30 font-semibold" onclick="exportGLTF()">Exportar 3D (.glb p/ Blender)</button>
+  </div>
+</header>
+
+<!-- LEFT PANEL -->
+<aside class="ui absolute left-3 top-24 bottom-3 z-10 pointer-events-none" style="width:21rem">
+  <div class="pointer-events-auto h-full overflow-y-auto bg-slate-900/90 border border-slate-700/60 rounded-2xl p-3 flex flex-col gap-3 shadow-2xl text-xs">
+    <section>
+      <h2 class="font-bold text-slate-400 uppercase tracking-wider mb-2">Leituras simuladas (ciclo do firmware: 10 s)</h2>
+      <div class="grid grid-cols-3 gap-1.5 text-center">
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">DHT22 temp.</span><b id="vT" class="mono text-orange-300">--</b></div>
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">DHT22 umid.</span><b id="vH" class="mono text-sky-300">--</b></div>
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">BMP280</span><b id="vP" class="mono text-amber-300">--</b></div>
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">LDR (DO)</span><b id="vL" class="mono text-yellow-300">--</b></div>
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">MQ-135</span><b id="vG" class="mono text-violet-300">--</b></div>
+        <div class="bg-slate-800/80 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">Reed (GPIO16)</span><b id="vR" class="mono text-cyan-300">0.00 mm</b></div>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 mt-1.5 text-center">
+        <div class="bg-slate-800/60 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">Sensação (Steadman+Buck, API)</span><b id="vHI" class="mono text-rose-300">--</b></div>
+        <div class="bg-slate-800/60 rounded-lg p-1.5"><span class="block text-[9px] text-slate-400">Orvalho (Magnus-Tetens, API)</span><b id="vDP" class="mono text-teal-300">--</b></div>
+      </div>
+      <div class="bg-slate-800/80 border border-emerald-500/30 rounded-lg p-1.5 mt-1.5 flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-[9.5px] text-slate-300 font-mono">PowerBank 5V (5000mAh)</span>
+        </div>
+        <b id="vBat" class="mono text-emerald-300 text-[10px]">96% · 4.19 V · ~44h</b>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="font-bold text-slate-400 uppercase tracking-wider mb-2">Controles</h2>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="bRain" onclick="toggleRain()" class="bg-cyan-600/20 border border-cyan-500/50 text-cyan-200 rounded-lg py-1.5">Chuva: OFF</button>
+        <button onclick="toggleLight()" id="bLight" class="bg-yellow-600/20 border border-yellow-500/50 text-yellow-200 rounded-lg py-1.5">Luz: DIA</button>
+        <button onclick="toggleGas()" id="bGas" class="bg-violet-600/20 border border-violet-500/50 text-violet-200 rounded-lg py-1.5">Fumaça: OFF</button>
+        <button onclick="publishNow()" class="bg-emerald-600/20 border border-emerald-500/50 text-emerald-200 rounded-lg py-1.5">Publicar agora</button>
+        <button id="bServo" onclick="triggerDrainServo()" class="col-span-2 bg-sky-600/20 border border-sky-500/50 text-sky-200 hover:bg-sky-600/30 rounded-lg py-1.5 flex items-center justify-center gap-1.5 font-semibold">
+          <span>⚙️</span><span>Esvaziar Pluviômetro (Servo SG90)</span>
+        </button>
+        <button onclick="replayAttack()" class="col-span-2 bg-rose-600/15 border border-rose-500/40 text-rose-200 rounded-lg py-1.5">Simular replay attack (reenvio do último pacote)</button>
+      </div>
+      <div class="mt-2 space-y-1">
+        <label class="flex justify-between bg-slate-800/50 p-1.5 rounded"><span>Gabinete 10×9×5 cm</span><input type="checkbox" id="tCase" checked></label>
+        <label class="flex justify-between bg-slate-800/50 p-1.5 rounded"><span>Gabinete em raio-X</span><input type="checkbox" id="tX" checked></label>
+        <label class="flex justify-between bg-slate-800/50 p-1.5 rounded"><span>Teto de acrílico (luz p/ LDR)</span><input type="checkbox" id="tAcr" checked></label>
+        <label class="flex justify-between bg-slate-800/50 p-1.5 rounded"><span>PowerBank 5V</span><input type="checkbox" id="tBat" checked></label>
+        <label class="flex justify-between bg-slate-800/50 p-1.5 rounded"><span>Etiquetas</span><input type="checkbox" id="tLbl" checked></label>
+      </div>
+      <div id="fit" class="mt-2 p-2 rounded-lg border text-[11px]"></div>
+    </section>
+
+    <section>
+      <h2 class="font-bold text-slate-400 uppercase tracking-wider mb-2">Pipeline ESP32 → API (mesmas regras do backend)</h2>
+      <div class="space-y-1 font-mono text-[10.5px]">
+        <div id="s1" class="step border border-slate-700 rounded px-2 py-1">1. ESP32 lê sensores e monta JSON</div>
+        <div id="s2" class="step border border-slate-700 rounded px-2 py-1">2. HMAC-SHA256(station|nonce|t|u|luz|p|gas|chuva)</div>
+        <div id="s3" class="step border border-slate-700 rounded px-2 py-1">3. MQTT publish estacao/{uuid}/dados</div>
+        <div id="s4" class="step border border-slate-700 rounded px-2 py-1">4. API: |agora − nonce| ≤ 120 s</div>
+        <div id="s5" class="step border border-slate-700 rounded px-2 py-1">5. API: nonce inédito (deque+set O(1))</div>
+        <div id="s6" class="step border border-slate-700 rounded px-2 py-1">6. API: hmac.compare_digest</div>
+        <div id="s7" class="step border border-slate-700 rounded px-2 py-1">7. API: SENSOR_LIMITS → PostgreSQL → WebSocket</div>
+      </div>
+      <pre id="payload" class="mt-2 bg-black/50 border border-slate-800 rounded p-2 text-[10px] leading-snug text-emerald-200 whitespace-pre-wrap break-all max-h-44 overflow-y-auto mono">aguardando primeiro ciclo...</pre>
+      <p class="text-[10px] text-slate-500 mt-1">Chave HMAC de demonstração. A chave real fica só no env.h do firmware e no .env da API.</p>
+    </section>
+  </div>
+</aside>
+
+<div id="toast" class="ui absolute top-24 right-3 z-20 opacity-0 transition bg-slate-800 border border-emerald-500/50 text-emerald-200 px-3 py-2 rounded-xl text-xs"></div>
+
+<script>
+// =====================================================================
+// CENA
+// =====================================================================
+const PARAMS = new URLSearchParams(location.search);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x070a12);
+scene.fog = new THREE.FogExp2(0x070a12, 0.018);
+const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 500);
+camera.position.set(17, 15, 21);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.getElementById('cv').appendChild(renderer.domElement);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.target.set(-2, 4, 0);
+
+scene.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 0.65));
+const sun = new THREE.DirectionalLight(0xfff7e6, 1.35);
+sun.position.set(14, 30, 12); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 20, bottom: -20, near: 1, far: 80 });
+sun.shadow.bias = -0.0004; scene.add(sun);
+const rim = new THREE.DirectionalLight(0x38bdf8, 0.5); rim.position.set(-18, 10, -14); scene.add(rim);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.95 }));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(60, 60, 0x0e7490, 0x1e293b); grid.position.y = 0.01; scene.add(grid);
+
+// =====================================================================
+// HELPERS
+// =====================================================================
+const rnd = (a, b) => a + Math.random() * (b - a);
+const r2 = x => Math.round(x * 100) / 100;
+const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.55, metalness: 0.05 }, o));
+function box(w, h, d, mat, x = 0, y = 0, z = 0, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  if (parent) parent.add(m); return m;
+}
+function cyl(rt, rb, h, mat, x = 0, y = 0, z = 0, parent, seg = 24) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  if (parent) parent.add(m); return m;
+}
+// Textura de serigrafia de PCB desenhada em canvas
+function silk(w, h, bg, draw) {
+  const c = document.createElement('canvas'); c.width = Math.round(w * 160); c.height = Math.round(h * 160);
+  const g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#f8fafc'; g.strokeStyle = '#f8fafc'; draw(g, c.width, c.height);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.encoding = THREE.sRGBEncoding; return t;
+}
+function pcb(w, d, bg, draw, parent, x, y, z) {
+  const top = new THREE.MeshStandardMaterial({ map: silk(w, d, bg, draw), roughness: 0.5 });
+  const side = M(bg);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, d), [side, side, top, side, side, side]);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+}
+function header(n, x, y, z, parent, alongX = true) { // barra de pinos macho 2,54 mm
+  const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g);
+  box(alongX ? n * 0.254 : 0.25, 0.25, alongX ? 0.25 : n * 0.254, M(0x111111), 0, 0, 0, g);
+  for (let i = 0; i < n; i++) {
+    const o = (i - (n - 1) / 2) * 0.254;
+    box(0.064, 0.85, 0.064, M(0xd4af37, { metalness: 0.9, roughness: 0.25 }), alongX ? o : 0, -0.2, alongX ? 0 : o, g);
+  }
+  return g;
+}
+function label(text, color, scale = 1) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+  const g = c.getContext('2d'); g.fillStyle = color; g.beginPath();
+  g.roundRect ? g.roundRect(4, 4, 504, 88, 18) : g.rect(4, 4, 504, 88); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 34px JetBrains Mono, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 256, 50);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false }));
+  s.scale.set(3.4 * scale, 0.64 * scale, 1); s.renderOrder = 10; return s;
+}
+const LABELS = new THREE.Group(); scene.add(LABELS);
+function tag(text, color, pos, scale) { const s = label(text, color, scale); s.position.copy(pos); LABELS.add(s); return s; }
+
+// =====================================================================
+// DIMENSÕES REAIS (cm)
+// =====================================================================
+const CASE = { X: 10.0, Z: 9.0, Y: 5.0, T: 0.35 };
+const PITCH = 0.254;
+const BB = { L: 8.25, W: 5.5, H: 0.85, RAIL: 0.9 };            // protoboard 400 pontos
+const BB_PAIR_W = BB.W * 2 - BB.RAIL * 2;                      // sem os barramentos internos
+const FLOOR = CASE.T;
+
+const station = new THREE.Group(); scene.add(station);
+const caseG = new THREE.Group(), boardG = new THREE.Group(), acrG = new THREE.Group();
+station.add(caseG, boardG, acrG);
+station.position.set(0, 0, 0);
+
+// =====================================================================
+// 1. GABINETE (mantém o projeto do grupo: louvers 50°, pingadeira, rebaixo p/ acrílico)
+// =====================================================================
+const caseMat = M(0x1f2937, { roughness: 0.4, metalness: 0.3, transparent: true, opacity: 0.32, side: THREE.DoubleSide });
+(function buildCase() {
+  const { X, Z, Y, T } = CASE;
+  box(X, T, Z, caseMat, 0, T / 2, 0, caseG);
+  box(X, Y - T, T, caseMat, 0, (Y + T) / 2, -Z / 2 + T / 2, caseG);
+  box(T, Y - T, Z - 2 * T, caseMat, -X / 2 + T / 2, (Y + T) / 2, 0, caseG);
+  box(T, Y - T, Z - 2 * T, caseMat, X / 2 - T / 2, (Y + T) / 2, 0, caseG);
+  // face frontal com louvers anti-chuva (respiro do MQ-135)
+  const zf = Z / 2 - T / 2, vw = X * 0.72, vh = 2.4, bh = (Y - T - vh) / 2;
+  box(X, bh, T, caseMat, 0, Y - bh / 2, zf, caseG);
+  box(X, bh, T, caseMat, 0, T + bh / 2, zf, caseG);
+  box((X - vw) / 2, vh, T, caseMat, -X / 2 + (X - vw) / 4, T + bh + vh / 2, zf, caseG);
+  box((X - vw) / 2, vh, T, caseMat, X / 2 - (X - vw) / 4, T + bh + vh / 2, zf, caseG);
+  for (let i = 0; i < 7; i++) {
+    const l = box(vw, 0.1, T * 1.6, caseMat, 0, T + bh + (i + 0.5) * vh / 7, zf + 0.06, caseG);
+    l.rotation.x = -50 * Math.PI / 180;
+  }
+  box(vw + 0.6, 0.15, 0.35, caseMat, 0, Y - bh, zf + T / 2 + 0.15, caseG);
+  // passa-cabo USB (traseira) e prensa-cabo do reed (lateral esquerda)
+  cyl(0.45, 0.45, 0.5, M(0x111827), 0, 1.6, -Z / 2 - 0.1, caseG).rotation.x = Math.PI / 2;
+  cyl(0.35, 0.35, 0.6, M(0x111827), -X / 2 - 0.15, 3.6, -2.5, caseG).rotation.z = Math.PI / 2;
+  // rebaixo interno para assentar o acrílico
+  const lm = M(0x475569);
+  box(X - 2 * T, 0.2, 0.22, lm, 0, Y - 0.3, -Z / 2 + T + 0.11, caseG);
+  box(X - 2 * T, 0.2, 0.22, lm, 0, Y - 0.3, Z / 2 - T - 0.11, caseG);
+  box(0.22, 0.2, Z - 2 * T, lm, -X / 2 + T + 0.11, Y - 0.3, 0, caseG);
+  box(0.22, 0.2, Z - 2 * T, lm, X / 2 - T - 0.11, Y - 0.3, 0, caseG);
+})();
+// teto de acrílico cristal 3 mm
+const acrylic = new THREE.Mesh(new THREE.BoxGeometry(CASE.X - 2 * CASE.T, 0.3, CASE.Z - 2 * CASE.T),
+  new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.22, roughness: 0.03, metalness: 0, clearcoat: 1, side: THREE.DoubleSide }));
+acrylic.position.set(0, CASE.Y - 0.05, 0); acrG.add(acrylic);
+acrylic.add(new THREE.LineSegments(new THREE.EdgesGeometry(acrylic.geometry), new THREE.LineBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.8 })));
+
+// =====================================================================
+// 2. PAR DE PROTOBOARDS 400 (barramentos internos removidos)
+// =====================================================================
+// Eixos: X = largura do par (as duas placas lado a lado), Z = comprimento (30 linhas)
+const holeGeo = new THREE.BoxGeometry(0.09, 0.02, 0.09);
+const holeMat = new THREE.MeshBasicMaterial({ color: 0x1f2937 });
+const BBY = FLOOR + BB.H / 2;
+const BB_TOP = FLOOR + BB.H;
+const holes = [];
+function breadboard(side) { // side = -1 (esquerda) | +1 (direita)
+  const w = BB.W - BB.RAIL;                         // largura sem o barramento interno
+  const cx = side * w / 2;
+  box(w, BB.H, BB.L, M(0xf1f5f9, { roughness: 0.75 }), cx, BBY, 0, boardG);
+  box(0.3, 0.02, BB.L - 0.4, M(0xcbd5e1), cx + side * 0.15 - side * 0.15, BB_TOP + 0.005, 0, boardG); // canal central
+  // 10 colunas (a-j) × 30 linhas
+  for (let r = 0; r < 30; r++) for (let c = 0; c < 10; c++) {
+    const lx = (c < 5 ? -0.25 - (4 - c) * PITCH : 0.25 + (c - 5) * PITCH) - 0.13;
+    holes.push([cx + lx + 0.13, (r - 14.5) * PITCH]);
+  }
+  // barramento externo (+ / -) com faixas vermelha/azul
+  const rx = side * (w - 0.45);
+  box(0.03, 0.02, BB.L - 0.6, M(0xdc2626), rx + side * 0.32, BB_TOP + 0.006, 0, boardG);
+  box(0.03, 0.02, BB.L - 0.6, M(0x2563eb), rx - side * 0.32, BB_TOP + 0.006, 0, boardG);
+  for (let r = 0; r < 25; r++) { holes.push([rx + 0.13, (r - 12) * 0.3]); holes.push([rx - 0.13, (r - 12) * 0.3]); }
+}
+breadboard(-1); breadboard(1);
+const hm = new THREE.InstancedMesh(holeGeo, holeMat, holes.length);
+const tmp = new THREE.Object3D();
+holes.forEach(([x, z], i) => { tmp.position.set(x, BB_TOP + 0.011, z); tmp.updateMatrix(); hm.setMatrixAt(i, tmp.matrix); });
+boardG.add(hm);
+
+// =====================================================================
+// 3. DOIT ESP32 DEVKIT V1 — 30 pinos, atravessando a junção das placas
+// =====================================================================
+const ESP = { W: 2.8, L: 5.15, ROW: 2.54, CZ: -1.25 };
+const PINS_L = ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
+const PINS_R = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3'];
+const espG = new THREE.Group(); espG.position.set(0, BB_TOP + 0.85, ESP.CZ); boardG.add(espG);
+const pin0Z = 1.55;   // pino EN/D23 (lado da antena = +Z), USB em −Z
+function espPin(name) {
+  let i = PINS_L.indexOf(name), sx = -1;
+  if (name === 'GND_R' || name === '3V3') { i = PINS_R.indexOf(name === 'GND_R' ? 'GND' : '3V3'); sx = 1; }
+  else if (i < 0) { i = PINS_R.indexOf(name); sx = 1; }
+  return new THREE.Vector3(sx * ESP.ROW / 2, BB_TOP + 0.02, ESP.CZ + pin0Z - i * PITCH);
+}
+pcb(ESP.W, ESP.L, '#111827', (g, w, h) => {
+  g.font = `bold ${h * 0.028}px JetBrains Mono`; g.textAlign = 'center';
+  g.save(); g.translate(w / 2, h * 0.62); g.rotate(-Math.PI / 2); g.fillText('DOIT ESP32 DEVKIT V1', 0, 0); g.restore();
+  g.font = `${h * 0.018}px JetBrains Mono`;
+  for (let i = 0; i < 15; i++) {
+    const y = h * (0.5 - 1.55 / ESP.L) + i * (PITCH / ESP.L) * h + h * 0.012;
+    g.textAlign = 'left'; g.fillText(PINS_L[i], w * 0.12, y); g.textAlign = 'right'; g.fillText(PINS_R[i], w * 0.88, y);
+  }
+  // antena em zigue-zague
+  g.lineWidth = h * 0.006; g.strokeStyle = '#d4af37'; g.beginPath();
+  for (let k = 0; k < 8; k++) { const x = w * (0.3 + k * 0.05); g.moveTo(x, h * 0.03); g.lineTo(x, h * 0.13); }
+  g.stroke();
+}, espG, 0, 0, 0).rotation.y = Math.PI; // antena em +Z
+// módulo ESP-WROOM-32 (blindagem metálica)
+box(1.8, 0.32, 1.75, M(0xb8bcc4, { metalness: 0.95, roughness: 0.28 }), 0, 0.24, 0.95, espG);
+box(1.8, 0.1, 0.65, M(0x0a0a0a), 0, 0.12, 2.15, espG);
+// micro-USB, CP2102, AMS1117, botões EN/BOOT, LEDs
+box(0.75, 0.3, 0.6, M(0xd1d5db, { metalness: 0.9, roughness: 0.2 }), 0, 0.22, -2.35, espG);
+box(0.5, 0.1, 0.5, M(0x0a0a0a), 0.3, 0.13, -1.25, espG);
+box(0.65, 0.18, 0.35, M(0x0a0a0a), -0.45, 0.17, -1.6, espG);
+[-0.85, 0.85].forEach(x => { box(0.45, 0.18, 0.35, M(0xe5e7eb, { metalness: 0.7 }), x, 0.17, -2.05, espG); cyl(0.09, 0.09, 0.1, M(0x111111), x, 0.31, -2.05, espG); });
+const ledPwr = box(0.12, 0.08, 0.08, new THREE.MeshBasicMaterial({ color: 0xff2a2a }), -0.55, 0.13, -0.85, espG);
+const ledGpio2 = box(0.12, 0.08, 0.08, new THREE.MeshBasicMaterial({ color: 0x0b1e3d }), 0.55, 0.13, -0.85, espG);
+header(15, -ESP.ROW / 2, -0.45, 0.33 - 0.33 + (pin0Z - 7 * PITCH), espG, false);
+header(15, ESP.ROW / 2, -0.45, (pin0Z - 7 * PITCH), espG, false);
+const espLight = new THREE.PointLight(0x38bdf8, 0, 4); espLight.position.set(0.55, 0.5, -0.85); espG.add(espLight);
+
+// =====================================================================
+// 4. SENSORES (modelados conforme as peças reais da bancada)
+// =====================================================================
+// --- BMP280 GY-BMP280 6 pinos (roxo): VCC GND SCL SDA CSB SDO
+const bmp = new THREE.Group(); bmp.position.set(-3.1, BB_TOP + 0.95, 2.6); boardG.add(bmp);
+pcb(1.5, 1.15, '#5b21b6', (g, w, h) => {
+  g.font = `bold ${h * 0.11}px JetBrains Mono`; g.textAlign = 'left';
+  ['VCC', 'GND', 'SCL', 'SDA', 'CSB', 'SDO'].forEach((t, i) => g.fillText(t, w * 0.06 + i * w * 0.155, h * 0.22));
+  g.font = `bold ${h * 0.13}px JetBrains Mono`; g.fillText('GY-BMP280', w * 0.25, h * 0.75);
+  g.beginPath(); g.arc(w * 0.12, h * 0.7, h * 0.12, 0, 7); g.stroke(); g.beginPath(); g.arc(w * 0.88, h * 0.7, h * 0.12, 0, 7); g.stroke();
+}, bmp, 0, 0, 0);
+box(0.25, 0.1, 0.25, M(0xcbd5e1, { metalness: 0.85, roughness: 0.2 }), 0.1, 0.13, 0.15, bmp);
+header(6, 0, -0.42, -0.42, bmp, true);
+
+// --- DHT22 / AM2302 sem placa (corpo branco com grelha, 4 pernas: VCC DATA NC GND)
+const dht = new THREE.Group(); dht.position.set(-3.0, BB_TOP + 1.3, -2.6); boardG.add(dht);
+const dhtTex = silk(1.5, 2.0, '#f5f5f4', (g, w, h) => {
+  g.fillStyle = '#a8a29e';
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) g.fillRect(w * (0.12 + c * 0.2), h * (0.06 + r * 0.11), w * 0.14, h * 0.07);
+  g.fillStyle = '#57534e'; g.font = `bold ${h * 0.07}px JetBrains Mono`; g.textAlign = 'center'; g.fillText('AM2302', w / 2, h * 0.86);
+});
+const dhtBody = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.0, 0.78), [M(0xf5f5f4), M(0xf5f5f4), M(0xf5f5f4), M(0xf5f5f4), new THREE.MeshStandardMaterial({ map: dhtTex, roughness: 0.8 }), M(0xf5f5f4)]);
+dhtBody.castShadow = true; dht.add(dhtBody); dht.rotation.y = Math.PI / 2;
+for (let i = 0; i < 4; i++) box(0.06, 0.6, 0.04, M(0xd4d4d8, { metalness: 0.9 }), (i - 1.5) * PITCH, -1.25, 0, dht);
+// resistor de pull-up 10 kΩ (marrom-preto-laranja)
+function resistor(p1, p2, bands) {
+  const mid = p1.clone().add(p2).multiplyScalar(0.5); mid.y += 0.35;
+  const g = new THREE.Group(); boardG.add(g);
+  const leg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([p1, new THREE.Vector3(p1.x, mid.y, p1.z), new THREE.Vector3(p2.x, mid.y, p2.z), p2]), 16, 0.015, 6);
+  g.add(new THREE.Mesh(leg, M(0xd4d4d8, { metalness: 0.9 })));
+  const body = cyl(0.09, 0.09, 0.6, M(0xd6c3a1), mid.x, mid.y, mid.z, g, 12);
+  body.lookAt(new THREE.Vector3(p2.x, mid.y, p2.z)); body.rotateX(Math.PI / 2);
+  bands.forEach((c, i) => { const b = cyl(0.095, 0.095, 0.05, M(c), 0, (i - 1.5) * 0.12, 0, body, 12); });
+}
+resistor(new THREE.Vector3(-1.8, BB_TOP, -2.4), new THREE.Vector3(-1.8, BB_TOP, -1.4), [0x7c2d12, 0x000000, 0xea580c, 0xd4af37]);
+
+// --- Módulo LDR com comparador LM393 EM PÉ (vertical), apontando para o teto de acrílico
+// Conforme foto real da bancada: PCB azul vertical, LM393, trimpot, LEDs SMD, LDR com pernas erguidas para cima
+const ldr = new THREE.Group();
+const LDR_POS = { x: 0.5, z: 2.6 };
+ldr.position.set(LDR_POS.x, BB_TOP, LDR_POS.z);
+boardG.add(ldr);
+
+// Barra de 3 pinos macho na base (DO, GND, VCC) encaixada na protoboard
+header(3, 0, 0.15, 0, ldr, true);
+
+// Grupo da PCB vertical (em pé)
+const ldrPcbG = new THREE.Group();
+ldrPcbG.position.set(0, 0.3 + 1.45, 0); // centro da placa a 1.75 cm da protoboard
+ldr.add(ldrPcbG);
+
+// Textura de serigrafia frontal da PCB do LDR
+const ldrFrontSilk = silk(1.4, 2.9, '#1d4ed8', (g, w, h) => {
+  g.fillStyle = '#ffffff';
+  g.font = `bold ${h * 0.065}px JetBrains Mono`; g.textAlign = 'center';
+  g.fillText('LDR-LM393', w * 0.5, h * 0.16);
+  g.font = `bold ${h * 0.05}px JetBrains Mono`;
+  g.fillText('LM393', w * 0.32, h * 0.48);
+  g.fillText('TRIM', w * 0.72, h * 0.48);
+  g.font = `bold ${h * 0.045}px JetBrains Mono`;
+  g.fillText('PWR', w * 0.28, h * 0.76);
+  g.fillText('DO', w * 0.72, h * 0.76);
+  g.font = `bold ${h * 0.05}px JetBrains Mono`;
+  ['VCC', 'GND', 'DO'].forEach((t, i) => g.fillText(t, w * (0.2 + i * 0.3), h * 0.94));
+});
+
+// Placa de fibra azul em pé (X: 1.4 cm, Y: 2.9 cm, Z: 0.16 cm)
+const ldrSideMat = M('#1d4ed8');
+const ldrPcbMat = [
+  ldrSideMat, ldrSideMat, ldrSideMat, ldrSideMat,
+  new THREE.MeshStandardMaterial({ map: ldrFrontSilk, roughness: 0.45 }), // frontal (+Z)
+  M('#1e40af') // verso (-Z)
+];
+const ldrPcbMesh = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.9, 0.16), ldrPcbMat);
+ldrPcbMesh.castShadow = true;
+ldrPcbG.add(ldrPcbMesh);
+
+// Componentes montados na face frontal (+Z = 0.08 + offset):
+// 1. Trimpot azul de ajuste de sensibilidade com cruz/parafuso
+box(0.5, 0.5, 0.4, M(0x2563eb), 0.3, -0.05, 0.28, ldrPcbG);
+cyl(0.12, 0.12, 0.06, M(0xd1d5db, { metalness: 0.7 }), 0.3, -0.05, 0.5, ldrPcbG).rotation.x = Math.PI / 2;
+// 2. Chip comparador analógico LM393 (SOP-8)
+box(0.38, 0.46, 0.12, M(0x0a0a0a), -0.28, -0.05, 0.14, ldrPcbG);
+// 3. LEDs SMD indicadores (PWR vermelho, DO verde ligado quando há luz suficiente)
+box(0.09, 0.11, 0.07, new THREE.MeshBasicMaterial({ color: 0xff2a2a }), -0.3, -0.75, 0.12, ldrPcbG); // PWR
+const ldrLed = box(0.09, 0.11, 0.07, new THREE.MeshBasicMaterial({ color: 0x22ff66 }), 0.3, -0.75, 0.12, ldrPcbG); // DO-LED
+
+// 4. Pernas metálicas do fotoresistor LDR saindo pelo TOPO da placa (apontando verticalmente para CIMA)
+[-0.16, 0.16].forEach(x => {
+  cyl(0.02, 0.02, 0.45, M(0xd4d4d8, { metalness: 0.95 }), x, 1.45 + 0.22, 0, ldrPcbG);
+});
+
+// 5. Disco do LDR (sulfeto de cádmio - CdS) virado 100% PARA CIMA, em direção ao teto de acrílico
+const ldrHeadY = 1.45 + 0.45 + 0.06;
+cyl(0.24, 0.24, 0.12, M(0xf59e0b, { roughness: 0.35 }), 0, ldrHeadY, 0, ldrPcbG, 24);
+const sq = silk(0.5, 0.5, '#f59e0b', (g, w, h) => {
+  g.strokeStyle = '#7c2d12'; g.lineWidth = w * 0.07; g.beginPath();
+  for (let k = 0; k < 5; k++) { g.moveTo(w * 0.15, h * (0.2 + k * 0.15)); g.lineTo(w * 0.85, h * (0.2 + k * 0.15)); }
+  g.stroke();
+});
+const ldrFace = new THREE.Mesh(new THREE.CircleGeometry(0.23, 24), new THREE.MeshStandardMaterial({ map: sq, roughness: 0.3 }));
+ldrFace.rotation.x = -Math.PI / 2; // face voltada para o céu (+Y)
+ldrFace.position.set(0, ldrHeadY + 0.061, 0);
+ldrPcbG.add(ldrFace);
+
+// --- Módulo MQ-135 EM PÉ (vertical), com câmara de malha voltada para os louvers frontais
+// Conforme foto de referência: PCB em pé na protoboard, sensor cilíndrico metálico saliente, ESP32 DOIT como MCU
+const mq = new THREE.Group();
+const MQ_POS = { x: 3.0, z: 2.3 };
+mq.position.set(MQ_POS.x, BB_TOP, MQ_POS.z);
+boardG.add(mq);
+
+// Barra de 4 pinos macho na base (VCC, GND, DO, AO)
+header(4, 0, 0.15, 0, mq, true);
+
+// Grupo da PCB vertical do MQ-135
+const mqPcbG = new THREE.Group();
+mqPcbG.position.set(0, 0.3 + 1.45, 0);
+mq.add(mqPcbG);
+
+// Serigrafia da PCB do MQ-135
+const mqFrontSilk = silk(2.1, 2.9, '#1e40af', (g, w, h) => {
+  g.fillStyle = '#ffffff';
+  g.font = `bold ${h * 0.065}px JetBrains Mono`; g.textAlign = 'center';
+  g.fillText('MQ-135 AIR', w * 0.5, h * 0.16);
+  g.font = `bold ${h * 0.045}px JetBrains Mono`;
+  g.fillText('GAS SENSOR', w * 0.5, h * 0.26);
+  g.fillText('PWR', w * 0.25, h * 0.78);
+  g.fillText('ALM', w * 0.75, h * 0.78);
+  ['VCC', 'GND', 'DO', 'AO'].forEach((t, i) => g.fillText(t, w * (0.16 + i * 0.23), h * 0.94));
+});
+
+const mqPcbMat = [
+  M('#1e40af'), M('#1e40af'), M('#1e40af'), M('#1e40af'),
+  new THREE.MeshStandardMaterial({ map: mqFrontSilk, roughness: 0.45 }),
+  M('#1e3a8a')
+];
+const mqPcbMesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.9, 0.16), mqPcbMat);
+mqPcbMesh.castShadow = true;
+mqPcbG.add(mqPcbMesh);
+
+// Sensor cilíndrico com tela metálica de aço inox projetando-se para FRENTE (+Z em direção às aletas/louvers)
+const meshTex = silk(2, 1, '#9ca3af', (g, w, h) => {
+  g.strokeStyle = '#4b5563'; g.lineWidth = 2;
+  for (let x = 0; x < w; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  for (let y = 0; y < h; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+});
+meshTex.wrapS = meshTex.wrapT = THREE.RepeatWrapping; meshTex.repeat.set(3, 1.5);
+
+// Base de baquelite do sensor MQ
+const mqBaseRing = cyl(0.92, 0.92, 0.28, M(0x573a1e, { roughness: 0.8 }), 0, 0.15, 0.22, mqPcbG, 32);
+mqBaseRing.rotation.x = Math.PI / 2;
+
+// Corpo cilíndrico de tela de inox do sensor MQ
+const mqMeshCyl = cyl(0.85, 0.85, 1.15, new THREE.MeshStandardMaterial({ map: meshTex, metalness: 0.88, roughness: 0.3 }), 0, 0.15, 0.85, mqPcbG, 32);
+mqMeshCyl.rotation.x = Math.PI / 2;
+
+// Tampa superior circular de inox com malha metálica
+const mqCap = new THREE.Mesh(new THREE.CircleGeometry(0.85, 32), new THREE.MeshStandardMaterial({ map: meshTex, metalness: 0.88, roughness: 0.3 }));
+mqCap.position.set(0, 0.15, 1.43);
+mqPcbG.add(mqCap);
+
+// Trimpot traseiro/lateral e LEDs de status do MQ-135
+const mqLedPwr = box(0.09, 0.11, 0.07, new THREE.MeshBasicMaterial({ color: 0xff2a2a }), -0.55, -0.8, 0.12, mqPcbG);
+const mqLedDo = box(0.09, 0.11, 0.07, new THREE.MeshBasicMaterial({ color: 0x3b0a0a }), 0.55, -0.8, 0.12, mqPcbG);
+
+// Divisor de tensão 10k/20k na protoboard para o pino analógico AO (5V -> 3.3V para o GPIO35)
+resistor(new THREE.Vector3(1.8, BB_TOP, 0.4), new THREE.Vector3(1.8, BB_TOP, 1.2), [0x7c2d12, 0x000000, 0xea580c, 0xd4af37]); // 10k
+resistor(new THREE.Vector3(2.2, BB_TOP, 0.4), new THREE.Vector3(2.2, BB_TOP, 1.2), [0xdc2626, 0x000000, 0xea580c, 0xd4af37]); // 20k
+
+// =====================================================================
+// 5. CABOS E JUMPERS REAIS (Rede completa de alimentação + sinais pinout.h)
+// =====================================================================
+// Função de renderização de jumper com conector DuPont realista e curvatura natural
+function jumper(a, b, color, lift = 1.2, lateralOffset = 0) {
+  const p0 = a.clone(), p3 = b.clone(); p0.y = BB_TOP; p3.y = BB_TOP;
+  const up0 = p0.clone(); up0.y += 0.38;
+  const up3 = p3.clone(); up3.y += 0.38;
+  const mid = p0.clone().add(p3).multiplyScalar(0.5);
+  mid.y += lift;
+  mid.x += lateralOffset;
+  const curve = new THREE.CatmullRomCurve3([p0, up0, mid, up3, p3]);
+  const wireGeo = new THREE.TubeGeometry(curve, 44, 0.046, 8);
+  const wireMat = M(color, { roughness: 0.42, metalness: 0.08 });
+  const t = new THREE.Mesh(wireGeo, wireMat);
+  t.castShadow = true; boardG.add(t);
+
+  // Capa plástica preta do conector DuPont nas duas extremidades
+  const bootMat = M(0x18181b, { roughness: 0.5 });
+  [p0, p3].forEach(p => {
+    box(0.13, 0.35, 0.13, bootMat, p.x, p.y + 0.175, p.z, boardG);
+  });
+  return curve;
+}
+
+// -------------------------------------------------------------
+// A) BARRAMENTOS DE ALIMENTAÇÃO PRINCIPAL
+// -------------------------------------------------------------
+// ESP32 3V3 -> Barramento (+) direito da protoboard (Vermelho)
+jumper(espPin('3V3'), new THREE.Vector3(4.55, 0, -2.5), 0xdc2626, 1.15, 0.2);
+// ESP32 GND (lado direito) -> Barramento (-) direito (Preto)
+jumper(espPin('GND_R'), new THREE.Vector3(3.95, 0, -2.5), 0x0f172a, 1.05, 0.2);
+// ESP32 VIN (5V da USB) -> Barramento (+) esquerdo p/ MQ-135 (Vermelho/Rosa)
+jumper(espPin('VIN'), new THREE.Vector3(-4.55, 0, -2.5), 0xf43f5e, 1.25, -0.2);
+// ESP32 GND (lado esquerdo) -> Barramento (-) esquerdo (Preto)
+jumper(new THREE.Vector3(-ESP.ROW / 2, 0, ESP.CZ + pin0Z - 13 * PITCH), new THREE.Vector3(-3.95, 0, -2.5), 0x0f172a, 1.1, -0.2);
+// Ponte GND comum ligando barramento (-) esquerdo ao barramento (-) direito
+jumper(new THREE.Vector3(-3.95, 0, 3.4), new THREE.Vector3(3.95, 0, 3.4), 0x090d16, 1.9, 0);
+
+// -------------------------------------------------------------
+// B) SENSOR BMP280 (GY-BMP280 6 pinos - I2C 0x76)
+// -------------------------------------------------------------
+// VCC -> 3.3V (Vermelho)
+jumper(new THREE.Vector3(-3.5, 0, 2.2), new THREE.Vector3(-4.55, 0, 2.2), 0xdc2626, 0.75, -0.1);
+// GND -> Barramento (-) (Preto)
+jumper(new THREE.Vector3(-3.3, 0, 2.2), new THREE.Vector3(-3.95, 0, 2.2), 0x0f172a, 0.65, -0.1);
+// SCL -> ESP32 GPIO 22 (Azul celeste)
+jumper(new THREE.Vector3(-3.1, 0, 2.2), espPin('D22'), 0x0ea5e9, 1.75, -0.3);
+// SDA -> ESP32 GPIO 21 (Laranja)
+jumper(new THREE.Vector3(-2.9, 0, 2.2), espPin('D21'), 0xf97316, 1.6, -0.25);
+// CSB -> 3.3V (Fixa comunicação em modo I2C - Roxo)
+jumper(new THREE.Vector3(-2.7, 0, 2.2), new THREE.Vector3(-4.55, 0, 1.4), 0xa855f7, 0.85, -0.15);
+// SDO -> GND (Fixa endereço I2C em 0x76 - Marrom)
+jumper(new THREE.Vector3(-2.5, 0, 2.2), new THREE.Vector3(-3.95, 0, 1.4), 0x78350f, 0.75, -0.15);
+
+// -------------------------------------------------------------
+// C) SENSOR DHT22 / AM2302 (Temperatura & Umidade)
+// -------------------------------------------------------------
+// Pin 1 (VCC) -> 3.3V (Vermelho)
+jumper(new THREE.Vector3(-3.35, 0, -2.6), new THREE.Vector3(-4.55, 0, -1.5), 0xdc2626, 0.95, -0.2);
+// Pin 2 (DATA) -> ESP32 GPIO 17 (TX2) (Amarelo)
+jumper(new THREE.Vector3(-3.1, 0, -2.6), espPin('TX2'), 0xeab308, 1.45, -0.3);
+// Pin 4 (GND) -> Barramento (-) (Preto)
+jumper(new THREE.Vector3(-2.6, 0, -2.6), new THREE.Vector3(-3.95, 0, -1.5), 0x0f172a, 0.85, -0.1);
+
+// -------------------------------------------------------------
+// D) SENSOR LDR LM393 (Em pé, Luminosidade Digital)
+// -------------------------------------------------------------
+// VCC -> 3.3V (Vermelho)
+jumper(new THREE.Vector3(LDR_POS.x - PITCH, 0, LDR_POS.z), new THREE.Vector3(4.55, 0, 2.0), 0xdc2626, 1.25, 0.3);
+// GND -> Barramento (-) (Preto)
+jumper(new THREE.Vector3(LDR_POS.x, 0, LDR_POS.z), new THREE.Vector3(3.95, 0, 2.0), 0x0f172a, 1.15, 0.25);
+// DO -> ESP32 GPIO 34 (Verde)
+jumper(new THREE.Vector3(LDR_POS.x + PITCH, 0, LDR_POS.z), espPin('D34'), 0x22c55e, 1.65, 0.2);
+
+// -------------------------------------------------------------
+// E) SENSOR MQ-135 (Em pé, Qualidade do Ar & Gases)
+// -------------------------------------------------------------
+// VCC -> VIN 5V (Laranja/Rosa - filamento de aquecimento)
+jumper(new THREE.Vector3(MQ_POS.x - 1.5 * PITCH, 0, MQ_POS.z), new THREE.Vector3(4.55, 0, 0.8), 0xf97316, 1.1, 0.25);
+// GND -> Barramento (-) (Preto)
+jumper(new THREE.Vector3(MQ_POS.x - 0.5 * PITCH, 0, MQ_POS.z), new THREE.Vector3(3.95, 0, 0.8), 0x0f172a, 1.0, 0.2);
+// AO -> Entrada do divisor de tensão 10k/20k (Roxo)
+jumper(new THREE.Vector3(MQ_POS.x + 1.5 * PITCH, 0, MQ_POS.z), new THREE.Vector3(2.2, 0, 1.2), 0xa855f7, 0.85, -0.1);
+// Ponto médio do divisor -> ESP32 GPIO 35 (Violeta)
+jumper(new THREE.Vector3(1.8, 0, 0.4), espPin('D35'), 0x8b5cf6, 1.35, -0.15);
+// Terminal inferior do divisor -> GND (Preto)
+jumper(new THREE.Vector3(2.2, 0, 0.4), new THREE.Vector3(3.95, 0, 0.4), 0x0f172a, 0.75, 0.15);
+
+// -------------------------------------------------------------
+// F) PLUVIÔMETRO REED SWITCH (GPIO 16 / RX2)
+// -------------------------------------------------------------
+// Terminal da protoboard que recebe o sinal do reed switch -> ESP32 GPIO 16 (Ciano)
+jumper(espPin('RX2'), new THREE.Vector3(1.4, 0, -2.4), 0x06b6d4, 1.15, 0.15);
+// Terminal de terra da entrada do pluviômetro -> Barramento (-) (Preto)
+jumper(new THREE.Vector3(1.7, 0, -2.4), new THREE.Vector3(3.95, 0, -2.4), 0x0f172a, 0.85, 0.15);
+
+// -------------------------------------------------------------
+// G) CABO USB ALIMENTAÇÃO ESP32 (Vindo do PowerBank)
+// -------------------------------------------------------------
+const usbCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0, 0.7, -12.0 + 5.65), // Plugue USB-A conectado no PowerBank
+  new THREE.Vector3(0, 1.15, -5.5),
+  new THREE.Vector3(0, 1.6, -CASE.Z / 2 - 0.2), // Entrando no passa-cabo traseiro
+  new THREE.Vector3(0, 1.6, -CASE.Z / 2 + 0.3),
+  new THREE.Vector3(0, BB_TOP + 0.32, ESP.CZ - 2.8),
+  new THREE.Vector3(0, BB_TOP + 0.22, ESP.CZ - 2.35)
+]);
+const usbCable = new THREE.Mesh(new THREE.TubeGeometry(usbCurve, 36, 0.13, 10), M(0x18181b, { roughness: 0.55 }));
+usbCable.castShadow = true; boardG.add(usbCable);
+// Conector micro-USB macho (capa plástica preta + conector niquelado)
+box(0.68, 0.24, 0.72, M(0x18181b), 0, BB_TOP + 0.22, ESP.CZ - 2.56, boardG);
+box(0.52, 0.18, 0.22, M(0xd1d5db, { metalness: 0.95, roughness: 0.15 }), 0, BB_TOP + 0.22, ESP.CZ - 2.2, boardG);
+
+// =====================================================================
+// 6. PLUVIÔMETRO DE BÁSCULA + DRENO MOTORIZADO COM SERVO SG90
+// =====================================================================
+const rainG = new THREE.Group(); scene.add(rainG);
+const RG = { X: -12, BASE: 0 };
+rainG.position.set(RG.X, 0, 0);
+const metal = M(0x94a3b8, { metalness: 0.8, roughness: 0.3 });
+cyl(0.35, 0.35, 9.5, metal, 0, 4.75, -3.2, rainG);                 // mastro principal
+box(4, 0.3, 4, M(0x334155), 0, 0.15, -3.2, rainG);                 // sapata de fixação
+box(0.4, 0.4, 3.0, metal, 0, 9.0, -1.7, rainG);                    // braço superior
+box(0.4, 0.4, 3.0, metal, 0, 4.2, -1.7, rainG);                    // braço inferior de suporte do dreno
+
+// carcaça cilíndrica translúcida
+const housingMat = new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.18, roughness: 0.1, side: THREE.DoubleSide });
+cyl(3.0, 3.0, 5.0, housingMat, 0, 7.5, 0, rainG, 48);
+cyl(3.1, 3.1, 0.3, M(0xf8fafc), 0, 5.0, 0, rainG, 48);             // base da câmara
+
+// Funil inferior coletor de descarte de água (para onde a báscula despeja a água medida)
+const drainFunnel = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 0.45, 1.2, 48, 1, true), M(0xe2e8f0, { transparent: true, opacity: 0.35, side: THREE.DoubleSide, roughness: 0.3 }));
+drainFunnel.position.set(0, 4.4, 0); rainG.add(drainFunnel);
+// Bocal / tubo de saída da drenagem
+cyl(0.45, 0.45, 0.7, M(0x334155), 0, 3.45, 0, rainG, 24);
+
+// Portinhola / Válvula articulada de vedação da saída de água (Flap de borracha/silicone)
+const drainFlap = new THREE.Group(); drainFlap.position.set(0, 3.1, 0.45); rainG.add(drainFlap);
+cyl(0.48, 0.48, 0.08, M(0x0284c7, { roughness: 0.35 }), 0, 0, -0.45, drainFlap, 24);
+box(0.08, 0.32, 0.16, M(0x0284c7), 0, 0.14, 0, drainFlap); // articulação da dobradiça
+
+// --- MICRO SERVO MOTOR SG90 (9g) DE ACIONAMENTO DA DRENAGEM ---
+const servoG = new THREE.Group(); servoG.position.set(1.65, 3.65, 0); rainG.add(servoG);
+// Carcaça azul translúcida clássica do TowerPro SG90
+const sg90Mat = M(0x0284c7, { transparent: true, opacity: 0.85, roughness: 0.35 });
+box(1.22, 2.28, 2.3, sg90Mat, 0, 0, 0, servoG);
+// Abas de fixação do servo com parafusos de latão
+box(1.22, 0.12, 3.25, sg90Mat, 0, 0.4, 0, servoG);
+box(0.12, 0.08, 0.12, M(0xd4af37, { metalness: 0.9 }), 0, 0.48, 1.35, servoG);
+box(0.12, 0.08, 0.12, M(0xd4af37, { metalness: 0.9 }), 0, 0.48, -1.35, servoG);
+// Rótulo serigrafado SG90 Micro Servo
+const sg90Silk = silk(1.8, 1.0, '#0284c7', (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.font = `bold ${h * 0.42}px JetBrains Mono`; g.textAlign = 'center';
+  g.fillText('SG90 9g', w * 0.5, h * 0.45);
+  g.font = `${h * 0.3}px JetBrains Mono`; g.fillText('SERVO DRAIN', w * 0.5, h * 0.82);
+});
+const sg90Label = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshStandardMaterial({ map: sg90Silk }));
+sg90Label.position.set(0.62, 0, 0); sg90Label.rotation.y = Math.PI / 2; servoG.add(sg90Label);
+// Eixo de saída / caixa de engrenagens do servo
+cyl(0.24, 0.24, 0.35, M(0xf8fafc, { roughness: 0.5 }), 0, 1.3, -0.6, servoG, 16);
+// Braço do servo (horn de nylon branco)
+const servoHorn = new THREE.Group(); servoHorn.position.set(0, 1.45, -0.6); servoG.add(servoHorn);
+cyl(0.3, 0.3, 0.08, M(0xf8fafc), 0, 0, 0, servoHorn);
+box(0.12, 0.08, 1.1, M(0xf8fafc), 0, 0, 0.5, servoHorn); // braço projetado para a frente
+cyl(0.04, 0.04, 0.1, M(0xd4d4d8, { metalness: 0.9 }), 0, 0.05, 0.95, servoHorn);
+
+// Tirante rígido de aço inox ligando o braço do servo à válvula de dreno
+const rodP1 = new THREE.Vector3(1.65, 3.65 + 1.45, 0.35);
+const rodP2 = new THREE.Vector3(0.0, 3.1, 0.0);
+const linkageRod = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([rodP1, rodP2]), 16, 0.02, 6), M(0xd4d4d8, { metalness: 0.95, roughness: 0.2 }));
+rainG.add(linkageRod);
+
+// Cabo elétrico flat de 3 vias do servo (GND, 5V, PWM GPIO13)
+const servoWireCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(1.65, 3.65 - 1.1, 0),
+  new THREE.Vector3(1.0, 3.2, -1.0),
+  new THREE.Vector3(0, 4.2, -1.7),
+  new THREE.Vector3(0, 4.75, -3.2)
+]);
+rainG.add(new THREE.Mesh(new THREE.TubeGeometry(servoWireCurve, 32, 0.04, 6), M(0x78350f))); // Fita Marrom/Laranja
+
+// Gotas de água da drenagem (partículas visíveis durante o ciclo de esvaziamento)
+const drainDrops = [];
+const drainDropGeo = new THREE.SphereGeometry(0.06, 6, 6);
+const drainDropMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
+for (let i = 0; i < 35; i++) {
+  const d = new THREE.Mesh(drainDropGeo, drainDropMat);
+  d.position.set(rnd(-0.15, 0.15), 3.1, rnd(-0.15, 0.15));
+  d.visible = false;
+  rainG.add(d);
+  drainDrops.push(d);
+}
+
+// funil coletor superior (boca Ø 6 cm)
+const funnel = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 0.25, 2.6, 48, 1, true), M(0xf8fafc, { side: THREE.DoubleSide, roughness: 0.35 }));
+funnel.position.set(0, 10.3, 0); funnel.castShadow = true; rainG.add(funnel);
+const rim2 = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.1, 8, 48), M(0xe2e8f0)); rim2.rotation.x = Math.PI / 2; rim2.position.set(0, 11.6, 0); rainG.add(rim2);
+cyl(0.25, 0.25, 0.8, M(0xf8fafc), 0, 8.7, 0, rainG);               // bico gotejador
+// suportes do eixo
+box(0.25, 1.6, 0.25, M(0xe2e8f0), 0, 6.0, 1.35, rainG); box(0.25, 1.6, 0.25, M(0xe2e8f0), 0, 6.0, -1.35, rainG);
+// caçamba dupla (formato V) girando no eixo Z
+const bucket = new THREE.Group(); bucket.position.set(0, 6.7, 0); rainG.add(bucket);
+const bMat = M(0x0ea5e9, { roughness: 0.35, transparent: true, opacity: 0.9 });
+const sideA = box(1.9, 0.08, 2.2, bMat, -0.85, 0.32, 0, bucket); sideA.rotation.z = 0.38;
+const sideB = box(1.9, 0.08, 2.2, bMat, 0.85, 0.32, 0, bucket); sideB.rotation.z = -0.38;
+box(0.08, 0.95, 2.2, bMat, 0, 0.45, 0, bucket);
+[1.1, -1.1].forEach(z => { const w = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-1.75, 0.95), new THREE.Vector2(0, -0.05), new THREE.Vector2(1.75, 0.95)])), bMat); w.position.z = z; bucket.add(w); });
+cyl(0.05, 0.05, 3.0, M(0xf8fafc, { metalness: 0.95 }), 0, 0, 0, bucket).rotation.x = Math.PI / 2;
+const magnet = box(0.3, 0.2, 0.2, M(0x9ca3af, { metalness: 0.9 }), 0, -0.25, 1.2, bucket);
+// água acumulando em cada lado
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75, roughness: 0.1 });
+const waterA = box(1.2, 0.3, 1.9, waterMat, -0.75, 0.45, 0, bucket); const waterB = box(1.2, 0.3, 1.9, waterMat, 0.75, 0.45, 0, bucket);
+waterA.scale.y = waterB.scale.y = 0.01;
+// reed switch: ampola de vidro com lâminas, fixa na parede frente ao ímã
+const reedG = new THREE.Group(); reedG.position.set(0, 6.25, 1.65); rainG.add(reedG);
+const reedGlass = cyl(0.09, 0.09, 1.0, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0 }), 0, 0, 0, reedG, 12);
+reedGlass.rotation.z = Math.PI / 2;
+const reedBlade = box(0.85, 0.02, 0.03, M(0xd4af37, { metalness: 0.9 }), 0, 0, 0, reedG);
+const reedGlow = new THREE.PointLight(0x22d3ee, 0, 3); reedG.add(reedGlow);
+// cabo bifilar do reed até o GPIO 16 (RX2) via prensa-cabo lateral
+const gp16 = espPin('RX2');
+const cableCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(RG.X + 0.6, 6.25, 1.7), new THREE.Vector3(RG.X + 3.2, 6.0, 1.7), new THREE.Vector3(RG.X + 4.5, 3.6, -2.5),
+  new THREE.Vector3(-CASE.X / 2 - 0.4, 3.6, -2.5), new THREE.Vector3(-CASE.X / 2 + 0.6, 3.6, -2.5),
+  new THREE.Vector3(-1.0, 3.0, -0.5), new THREE.Vector3(gp16.x, BB_TOP + 0.6, gp16.z), new THREE.Vector3(gp16.x, BB_TOP, gp16.z)]);
+const cable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 120, 0.07, 8), M(0x111827, { roughness: 0.6 })); cable.castShadow = true; scene.add(cable);
+const pulseDot = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), new THREE.MeshBasicMaterial({ color: 0x22d3ee })); pulseDot.visible = false; scene.add(pulseDot);
+
+// =====================================================================
+// 7. POWERBANK 5V / BATERIA LI-PO (Alimentação Autônoma em Campo)
+// =====================================================================
+const powerBankG = new THREE.Group(); scene.add(powerBankG);
+powerBankG.position.set(0, 0.7, -12.0); // Posicionado atrás da estação com folga física e suporte próprio
+
+// Suporte / Berço de fixação 3D do PowerBank
+box(6.8, 0.35, 10.4, M(0x1e293b, { roughness: 0.7 }), 0, -0.55, 0, powerBankG);
+box(0.3, 0.8, 10.4, M(0x334155), -3.3, -0.2, 0, powerBankG);
+box(0.3, 0.8, 10.4, M(0x334155), 3.3, -0.2, 0, powerBankG);
+
+// Corpo do PowerBank em alumínio espacial anodizado
+const pbSilk = silk(6.2, 9.6, '#0f172a', (g, w, h) => {
+  g.fillStyle = '#64748b'; g.font = `bold ${h * 0.06}px JetBrains Mono`; g.textAlign = 'center';
+  g.fillText('YUCATAN POWER PACK', w * 0.5, h * 0.28);
+  g.font = `${h * 0.042}px JetBrains Mono`; g.fillStyle = '#94a3b8';
+  g.fillText('5000 mAh · 3.7V Li-Po (18.5 Wh)', w * 0.5, h * 0.42);
+  g.fillText('OUTPUT: 5.0V == 2.1A USB', w * 0.5, h * 0.54);
+  g.fillText('AUTONOMIA ESTIMADA: ~48h', w * 0.5, h * 0.66);
+});
+const pbMat = [
+  M(0x1e293b, { metalness: 0.85, roughness: 0.25 }), M(0x1e293b, { metalness: 0.85, roughness: 0.25 }),
+  new THREE.MeshStandardMaterial({ map: pbSilk, roughness: 0.3, metalness: 0.7 }),
+  M(0x1e293b, { metalness: 0.85, roughness: 0.25 }), M(0x1e293b, { metalness: 0.85, roughness: 0.25 }), M(0x1e293b, { metalness: 0.85, roughness: 0.25 })
+];
+const pbMesh = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.4, 9.6), pbMat);
+pbMesh.castShadow = true; powerBankG.add(pbMesh);
+
+// Conector fêmea USB-A na face frontal do PowerBank (voltada para o ESP32)
+box(0.85, 0.45, 0.3, M(0xd1d5db, { metalness: 0.9, roughness: 0.2 }), 0, 0, 4.8, powerBankG);
+// Plugue USB-A macho conectado com capa plástica preta
+box(0.8, 0.4, 1.4, M(0x18181b), 0, 0, 5.65, powerBankG);
+
+// 4 LEDs azuis indicadores de carga (100% carregado)
+for (let i = 0; i < 4; i++) {
+  cyl(0.04, 0.04, 0.05, new THREE.MeshBasicMaterial({ color: 0x38bdf8 }), -0.45 + i * 0.3, 0.71, 4.2, powerBankG);
+  const pLight = new THREE.PointLight(0x38bdf8, 0.15, 0.8); pLight.position.set(-0.45 + i * 0.3, 0.8, 4.2); powerBankG.add(pLight);
+}
+// Botão de ligar/desligar na lateral
+box(0.12, 0.25, 0.45, M(0x475569), 3.12, 0, 2.5, powerBankG);
+
+// =====================================================================
+// 8. ETIQUETAS
+// =====================================================================
+tag('DOIT ESP32 DevKit V1', 'rgba(5,150,105,.95)', new THREE.Vector3(0, 7.2, -1.2));
+tag('BMP280 · I2C 0x76', 'rgba(109,40,217,.95)', new THREE.Vector3(-4.2, 6.2, 3.4), 0.85);
+tag('DHT22 · GPIO17', 'rgba(120,113,108,.95)', new THREE.Vector3(-4.6, 6.6, -2.8), 0.85);
+tag('LDR LM393 (em pé) · DO→GPIO34', 'rgba(202,138,4,.95)', new THREE.Vector3(0.5, 6.6, 3.4), 0.85);
+tag('MQ-135 (em pé) · AO→GPIO35', 'rgba(37,99,235,.95)', new THREE.Vector3(4.2, 6.6, 2.5), 0.85);
+tag('Reed switch → GPIO16', 'rgba(8,145,178,.95)', new THREE.Vector3(RG.X + 3.4, 6.6, 2.4), 0.85);
+tag('Servo SG90 · Dreno de água', 'rgba(2,132,199,.95)', new THREE.Vector3(RG.X + 2.8, 4.2, 0.2), 0.85);
+tag('Funil coletor', 'rgba(14,116,144,.95)', new THREE.Vector3(RG.X, 13.0, 0), 0.85);
+tag('PowerBank 5V (5000mAh)', 'rgba(16,185,129,.95)', new THREE.Vector3(0, 2.4, -12.0), 0.85);
+tag('Acrílico 3 mm', 'rgba(8,145,178,.85)', new THREE.Vector3(3.5, 5.8, -3.6), 0.75);
+
+// =====================================================================
+// 8. CHECAGEM DE ENCAIXE (dimensões reais)
+// =====================================================================
+(function fitCheck() {
+  const inX = CASE.X - 2 * CASE.T, inZ = CASE.Z - 2 * CASE.T;
+  const gx = (inX - BB_PAIR_W) * 10, gz = (inZ - BB.L) * 10;
+  const tallest = BB_TOP + 0.95 + 1.635, clear = (CASE.Y - 0.3 - tallest) * 10;
+  const ok = gx >= 0 && gz >= 0 && clear >= 0;
+  const el = document.getElementById('fit');
+  el.className += ok ? ' border-amber-500/50 bg-amber-950/30 text-amber-200' : ' border-rose-500/50 bg-rose-950/30 text-rose-200';
+  el.innerHTML = `<b>Checagem de encaixe:</b> interior ${inX.toFixed(1)}×${inZ.toFixed(1)} cm · par de protoboards ${BB_PAIR_W.toFixed(1)}×${BB.L.toFixed(2)} cm<br>
+  folga X: <b>${gx.toFixed(1)} mm</b> · folga Z: <b>${gz.toFixed(1)} mm</b> · folga até o acrílico (MQ-135): <b>${clear.toFixed(1)} mm</b><br>
+  ${ok ? 'Cabe, mas sem margem para jumpers laterais e o cabo USB. Sugestão: gabinete 11×10×5,5 cm.' : 'Não cabe nas medidas atuais.'}`;
+})();
+
+// =====================================================================
+// 9. SIMULAÇÃO (mesma lógica do firmware + validação da API)
+// =====================================================================
+const S = { raining: false, day: true, smoke: false, rain: 0, pulses: 0, side: 1, fillA: 0, fillB: 0, last: null, seen: new Set(), queue: [] };
+const STATION_ID = '3f2a9c1e-7b4d-4e21-9a6c-1d8e5f0b2c47';
+const DEMO_KEY = 'yucatan-demo-key';
+function heatIndex(t, rh, p) { const f = 1.0007 + 3.46e-6 * p; const es = 6.1121 * Math.exp(17.502 * t / (240.97 + t)) * f; return r2(t + 0.33 * (rh / 100 * es) - 4.0); }
+function dewPoint(t, rh) { const a = 17.27, b = 237.7; const al = a * t / (b + t) + Math.log(Math.max(rh, 0.1) / 100); return r2(b * al / (a - al)); }
+async function hmac(msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(DEMO_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const s = await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg));
+  return [...new Uint8Array(s)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function fmt(v) { return Number.isInteger(v) ? String(v) : v.toFixed(2); } // String(float) do Arduino usa 2 casas
+function readSensors() {
+  const t = r2(S.raining ? rnd(22.5, 24) : rnd(28.5, 29.5));
+  const h = r2(S.raining ? rnd(86, 93) : rnd(62, 71));
+  const p = Math.round(S.raining ? rnd(1003, 1005) : rnd(1006, 1007));
+  const luz = S.day && !S.raining ? 100 : 0;              // LDR digital: DO LOW = claro → 100 %
+  const gas = Math.round(S.smoke ? rnd(1250, 1600) : rnd(380, 430));
+  return { t, h, p, luz, gas };
+}
+function setStep(id, cls) { const e = document.getElementById(id); e.classList.remove('on', 'err'); if (cls) e.classList.add(cls); }
+async function publish(replay = false) {
+  for (let i = 1; i <= 7; i++) setStep('s' + i);
+  let pkt;
+  if (replay && S.last) { pkt = S.last; }
+  else {
+    const r = readSensors();
+    const nonce = Date.now();
+    const base = [STATION_ID, nonce, fmt(r.t), fmt(r.h), r.luz, r.p, r.gas, fmt(S.rain)].join('|');
+    pkt = { station_id: STATION_ID, mac: '24:6F:28:A1:3C:7E', temperatura: r.t, umidade: r.h, luz_pct: r.luz, pressao: r.p, gas: r.gas, chuva_mm: r2(S.rain), nonce, signature: await hmac(base), _base: base };
+    S.last = pkt;
+    updateHud(r);
+  }
+  const show = Object.assign({}, pkt); delete show._base;
+  document.getElementById('payload').textContent = JSON.stringify(show, null, 1);
+  const seq = [
+    () => setStep('s1', 'on'), () => setStep('s2', 'on'), () => { setStep('s3', 'on'); sendPacketAnim(); },
+    () => setStep('s4', Math.abs(Date.now() - pkt.nonce) <= 120000 ? 'on' : 'err'),
+    () => { const dup = S.seen.has(pkt.nonce); setStep('s5', dup ? 'err' : 'on'); if (dup) { toast('Replay bloqueado: nonce repetido → Silent Drop em RAM, zero queries no banco'); return true; } S.seen.add(pkt.nonce); S.queue.push(pkt.nonce); if (S.queue.length > 5000) S.seen.delete(S.queue.shift()); },
+    async () => setStep('s6', (await hmac(pkt._base)) === pkt.signature ? 'on' : 'err'),
+    () => { setStep('s7', 'on'); toast('Leitura aceita → PostgreSQL → broadcast WebSocket'); }
+  ];
+  for (const f of seq) { await new Promise(r => setTimeout(r, 330)); if (await f()) break; }
+}
+function updateHud(r) {
+  const set = (id, v) => document.getElementById(id).textContent = v;
+  set('vT', r.t.toFixed(1) + ' °C'); set('vH', r.h.toFixed(0) + ' %'); set('vP', r.p + ' hPa');
+  set('vL', r.luz ? 'LOW·100%' : 'HIGH·0%'); set('vG', r.gas + ' ppm');
+  set('vHI', heatIndex(r.t, r.h, r.p).toFixed(1) + ' °C'); set('vDP', dewPoint(r.t, r.h).toFixed(1) + ' °C');
+  const vBat = (4.19 - (cycle / 1000) * 0.01).toFixed(2);
+  set('vBat', '96% · ' + vBat + ' V · ~44h');
+  ldrLed.material.color.setHex(r.luz ? 0x22ff66 : 0x05210f);
+  mqLedDo.material.color.setHex(r.gas > 1200 ? 0xff2a2a : 0x3b0a0a);
+}
+// pacote MQTT saindo da antena do ESP32
+const packets = [];
+function sendPacketAnim() {
+  const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0x34d399 }));
+  const start = new THREE.Vector3(0, BB_TOP + 1.2, ESP.CZ + 2.4); m.position.copy(start); scene.add(m);
+  packets.push({ m, t: 0, start });
+  ledGpio2.material.color.setHex(0x3b82f6); espLight.intensity = 1.5;
+  setTimeout(() => { ledGpio2.material.color.setHex(0x0b1e3d); espLight.intensity = 0; }, 220);
+}
+window.publishNow = () => publish();
+window.replayAttack = () => { if (!S.last) return toast('Publique um pacote primeiro'); publish(true); };
+
+// =====================================================================
+// DRENO COM SERVO MOTOR SG90
+// =====================================================================
+let drainTimer = 0;
+window.triggerDrainServo = () => {
+  drainTimer = 3.2; // 3.2 segundos aberto
+  toast('Servo SG90 acionado (GPIO13 PWM) → Válvula de dreno aberta! Esvaziando água acumulada...');
+};
+
+// chuva
+const drops = []; const dropGeo = new THREE.CylinderGeometry(0.02, 0.035, 0.35, 5);
+const dropMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.8 });
+for (let i = 0; i < 260; i++) { const d = new THREE.Mesh(dropGeo, dropMat); d.visible = false; resetDrop(d, true); scene.add(d); drops.push(d); }
+function resetDrop(d, init) { d.position.set(rnd(-17, 7), init ? rnd(0, 24) : rnd(18, 26), rnd(-6, 6)); d.userData.v = rnd(16, 22); }
+const TIP_FILL = 1.0;
+function addWater(q) {
+  if (S.side > 0) S.fillA += q; else S.fillB += q;
+  const f = S.side > 0 ? S.fillA : S.fillB;
+  if (f >= TIP_FILL) tip();
+}
+function tip() {
+  S.side *= -1; S.fillA = S.side > 0 ? 0 : S.fillA; S.fillB = S.side < 0 ? 0 : S.fillB;
+  S.pulses++; S.rain = S.pulses * 0.25;               // CHUVA_MM_POR_PULSO = 0.25
+  document.getElementById('vR').textContent = S.rain.toFixed(2) + ' mm';
+  reedGlow.intensity = 3; reedBlade.material.color.setHex(0x22d3ee);
+  setTimeout(() => { reedGlow.intensity = 0; reedBlade.material.color.setHex(0xd4af37); }, 180);
+  pulseT = 0; pulseDot.visible = true;
+  toast(`Báscula → reed fecha → ISR FALLING no GPIO16 (debounce 80 ms) · ${S.rain.toFixed(2)} mm`);
+}
+let pulseT = 1;
+window.toggleRain = () => { S.raining = !S.raining; drops.forEach(d => d.visible = S.raining); document.getElementById('bRain').textContent = 'Chuva: ' + (S.raining ? 'ON' : 'OFF'); sun.intensity = S.raining ? 0.55 : 1.35; scene.background.setHex(S.raining ? 0x05070c : 0x070a12); };
+window.toggleLight = () => { S.day = !S.day; document.getElementById('bLight').textContent = 'Luz: ' + (S.day ? 'DIA' : 'NOITE'); sun.intensity = S.day ? 1.35 : 0.15; };
+window.toggleGas = () => { S.smoke = !S.smoke; document.getElementById('bGas').textContent = 'Fumaça: ' + (S.smoke ? 'ON' : 'OFF'); smoke.forEach(p => p.visible = S.smoke); };
+// fumaça entrando pelos louvers até o MQ-135
+const smoke = [];
+for (let i = 0; i < 60; i++) { const p = new THREE.Mesh(new THREE.SphereGeometry(rnd(0.15, 0.35), 8, 8), new THREE.MeshBasicMaterial({ color: 0x9ca3af, transparent: true, opacity: 0.25, depthWrite: false })); p.visible = false; p.userData.t = Math.random(); scene.add(p); smoke.push(p); }
+
+// =====================================================================
+// 10. VISTAS, EXPLODIDA, MODO CINEMA
+// =====================================================================
+let exploded = false;
+window.toggleExplode = () => { exploded = !exploded; document.getElementById('bExp').classList.toggle('bg-amber-500'); };
+const VIEWS = {
+  iso: [[17, 15, 21], [-2, 4, 0]],
+  board: [[5, 11, 9], [0, 1.5, 0.5]],
+  rain: [[RG.X + 6.5, 7.0, 8.5], [RG.X, 4.8, 0]],
+  power: [[4.5, 7.5, -18.5], [0, 1.2, -12]],
+  top: [[0.01, 24, 0.01], [-2, 0, 0]],
+  hero: [[9, 8.5, 13], [-1.5, 2.6, 0.5]]
+};
+let camAnim = null;
+window.view = k => { const [p, t] = VIEWS[k]; camAnim = { from: camera.position.clone(), to: new THREE.Vector3(...p), tf: controls.target.clone(), tt: new THREE.Vector3(...t), k: 0 }; };
+let cine = false;
+window.cinematic = () => { cine = !cine; document.body.classList.toggle('cine', cine); controls.autoRotate = cine; controls.autoRotateSpeed = 0.6; if (cine) { view('hero'); if (!S.raining) toggleRain(); } };
+addEventListener('keydown', e => { if (e.key === 'Escape' && cine) cinematic(); });
+['tCase', 'tX', 'tAcr', 'tBat', 'tLbl'].forEach(id => document.getElementById(id)?.addEventListener('change', e => {
+  if (id === 'tCase') caseG.visible = e.target.checked;
+  if (id === 'tX') { caseMat.opacity = e.target.checked ? 0.32 : 1; caseMat.transparent = e.target.checked; caseMat.needsUpdate = true; }
+  if (id === 'tAcr') acrG.visible = e.target.checked;
+  if (id === 'tBat') powerBankG.visible = e.target.checked;
+  if (id === 'tLbl') LABELS.visible = e.target.checked;
+}));
+let toastT;
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => t.style.opacity = 0, 2600); }
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// Exportador nativo de modelo 3D (.glb) para Blender / Unity / CAD
+window.exportGLTF = () => {
+  if (typeof THREE.GLTFExporter === 'undefined') {
+    toast('Aguardando carregamento da biblioteca...');
+    return;
+  }
+  toast('Exportando gêmeo digital 3D para GLB...');
+  const exporter = new THREE.GLTFExporter();
+  const exportRoot = new THREE.Group();
+  exportRoot.name = "Estacao_Yucatan_3D_Completa";
+  exportRoot.add(station.clone());
+  exportRoot.add(rainG.clone());
+  exportRoot.add(powerBankG.clone());
+
+  exporter.parse(
+    exportRoot,
+    function (gltf) {
+      const blob = new Blob([gltf], { type: 'model/gltf-binary' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'estacao_yucatan_3d.glb';
+      link.click();
+      toast('Sucesso! Arquivo estacao_yucatan_3d.glb baixado!');
+    },
+    { binary: true }
+  );
+};
+
+// parâmetros de URL para render headless (frames para a Higgsfield)
+if (PARAMS.get('shot')) {
+  document.body.classList.add('cine'); LABELS.visible = PARAMS.get('labels') === '1';
+  const [p, t] = VIEWS[PARAMS.get('shot')] || VIEWS.hero; camera.position.set(...p); controls.target.set(...t);
+  if (PARAMS.get('rain') === '1') toggleRain();
+}
+
+// =====================================================================
+// LOOP
+// =====================================================================
+let last = performance.now(), cycle = 0;
+publish();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  // ciclo de publicação do firmware: millis() - lastMsg > 10000
+  cycle += dt; if (cycle > 10) { cycle = 0; publish(); }
+  if (camAnim) { camAnim.k = Math.min(camAnim.k + dt / 0.8, 1); const e = 1 - Math.pow(1 - camAnim.k, 3); camera.position.lerpVectors(camAnim.from, camAnim.to, e); controls.target.lerpVectors(camAnim.tf, camAnim.tt, e); if (camAnim.k >= 1) camAnim = null; }
+  // explodida
+  const ex = exploded ? 1 : 0;
+  acrG.position.y += (ex * 6 - acrG.position.y) * 0.1;
+  boardG.position.y += (ex * 2.5 - boardG.position.y) * 0.1;
+  powerBankG.position.z += ((-12.0 - ex * 3.5) - powerBankG.position.z) * 0.1;
+  [bmp, ldr, mq, dht].forEach((g, i) => { g.userData.y0 ??= g.position.y; g.position.y += (g.userData.y0 + ex * (1.2 + i * 0.3) - g.position.y) * 0.1; });
+  espG.userData.y0 ??= espG.position.y; espG.position.y += (espG.userData.y0 + ex * 1.8 - espG.position.y) * 0.1;
+  // chuva caindo; gotas dentro da boca do funil enchem a caçamba
+  if (S.raining) drops.forEach(d => {
+    d.position.y -= d.userData.v * dt;
+    const dx = d.position.x - RG.X, dz = d.position.z;
+    if (d.position.y < 11.6 && dx * dx + dz * dz < 9) { addWater(0.012); resetDrop(d); return; }
+    if (d.position.y < (Math.abs(d.position.x) < CASE.X / 2 && Math.abs(dz) < CASE.Z / 2 ? CASE.Y : 0)) resetDrop(d);
+  });
+  // caçamba
+  const target = S.side * 0.42;
+  bucket.rotation.z += (target - bucket.rotation.z) * 0.18;
+  waterA.scale.y = Math.max(0.01, S.fillA); waterB.scale.y = Math.max(0.01, S.fillB);
+  // pulso elétrico viajando pelo cabo até o GPIO16
+  if (pulseT < 1) { pulseT = Math.min(pulseT + dt * 0.9, 1); pulseDot.position.copy(cableCurve.getPointAt(pulseT)); if (pulseT >= 1) { pulseDot.visible = false; ledGpio2.material.color.setHex(0x3b82f6); setTimeout(() => ledGpio2.material.color.setHex(0x0b1e3d), 120); } }
+
+  // Acionamento e animação do Servo Motor SG90 de Drenagem da Água
+  if (drainTimer > 0) {
+    drainTimer -= dt;
+    servoHorn.rotation.x += (1.2 - servoHorn.rotation.x) * 0.2; // Horn abre 70°
+    drainFlap.rotation.x += (1.1 - drainFlap.rotation.x) * 0.2; // Portinhola abre para baixo
+    drainDrops.forEach(d => {
+      d.visible = true;
+      d.position.y -= dt * 18;
+      if (d.position.y < 0.1) {
+        d.position.set(rnd(-0.15, 0.15), 3.1, rnd(-0.15, 0.15));
+      }
+    });
+    // Esvaziamento acelerado da água retida
+    S.fillA = Math.max(0, S.fillA - dt * 0.6);
+    S.fillB = Math.max(0, S.fillB - dt * 0.6);
+  } else {
+    servoHorn.rotation.x += (0 - servoHorn.rotation.x) * 0.15; // Horn fecha
+    drainFlap.rotation.x += (0 - drainFlap.rotation.x) * 0.15; // Portinhola fecha e veda
+    drainDrops.forEach(d => d.visible = false);
+  }
+
+  // pacotes MQTT
+  for (let i = packets.length - 1; i >= 0; i--) { const p = packets[i]; p.t += dt * 0.7; p.m.position.set(p.start.x + p.t * 6, p.start.y + p.t * 9 + Math.sin(p.t * 9) * 0.3, p.start.z - p.t * 4); p.m.rotation.y += dt * 4; p.m.material.opacity = 1 - p.t; p.m.material.transparent = true; if (p.t > 1) { scene.remove(p.m); packets.splice(i, 1); } }
+  // fumaça
+  if (S.smoke) smoke.forEach(p => { p.userData.t += dt * 0.25; if (p.userData.t > 1) p.userData.t = 0; const k = p.userData.t; p.position.set(3.05 + Math.sin(k * 12 + p.id) * 0.8, 1.5 + k * 1.5, CASE.Z / 2 + 4 - k * 6.5); p.material.opacity = 0.3 * Math.sin(k * Math.PI); });
+  controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

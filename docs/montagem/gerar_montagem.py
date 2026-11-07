@@ -618,9 +618,9 @@ def zig_v(x, y1, y2, color=INK) -> str:
 
 
 def block(x1, y1, x2, y2, title, sub, color, step) -> str:
-    return (f'<g class="part" data-step="{step}"><rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="8" fill="{color}" fill-opacity=".10" '
-            f'stroke="{color}" stroke-width="2.4"/>' + txt((x1 + x2) / 2, y1 + 22, title, 14, color, weight="800")
-            + txt((x1 + x2) / 2, y1 + 38, sub, 10, "#475569", weight="500") + "</g>")
+    return (f'<g class="part" data-step="{step}"><rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="8" fill="{color}" fill-opacity=".08" '
+            f'stroke="{color}" stroke-width="2.2"/>' + txt((x1 + x2) / 2, y1 + 22, title, 14, color, weight="800")
+            + txt((x1 + x2) / 2, y1 + 38, sub, 10.5, "#475569", weight="600") + "</g>")
 
 
 def pinlab(x, y, t, anchor) -> str:
@@ -632,16 +632,16 @@ def build_schematic_svg() -> str:
     s.append("""<defs><pattern id="sgrid" width="20" height="20" patternUnits="userSpaceOnUse">
 <path d="M20 0 L0 0 0 20" fill="none" stroke="#e2e8f0" stroke-width=".7"/></pattern></defs>""")
     s.append(f'<rect width="{SW}" height="{SH}" fill="#fcfcf9"/><rect width="{SW}" height="{SH}" fill="url(#sgrid)"/>')
-    s.append(f'<rect x="12" y="12" width="{SW-24}" height="{SH-24}" fill="none" stroke="{INK}" stroke-width="2"/>')
-    s.append(txt(32, 46, "YUCATAN · Esquema Elétrico da Estação (referenciado à protoboard MB-102)", 21, INK, anchor="start", weight="800"))
-    s.append(txt(32, 68, "Pluviometria direta via Reed Switch (sem amplificador HX711). Trilho Superior (+5V / GND 5V) · Trilho Inferior (+3V3 / GND 3V3).",
+    s.append(f'<rect x="16" y="16" width="{SW-32}" height="{SH-32}" fill="none" stroke="{INK}" stroke-width="2"/>')
+    s.append(txt(36, 46, "YUCATAN · Esquema Elétrico da Estação (referenciado à protoboard MB-102)", 21, INK, anchor="start", weight="800"))
+    s.append(txt(36, 68, "Pluviometria direta via Reed Switch (sem amplificador HX711). Trilho Superior (+5V / GND 5V) · Trilho Inferior (+3V3 / GND 3V3).",
                  11.5, "#475569", anchor="start", weight="500"))
 
     # ---------------- ESP32 ----------------
-    ex1, ex2, ey1, ey2 = 640, 880, 290, 770
+    ex1, ex2, ey1, ey2 = 640, 880, 245, 785
     s.append(block(ex1, ey1, ex2, ey2, "ESP32 DevKit V1", "DOIT · 30 pinos · ESP-WROOM-32", "#111827", 1))
-    s.append(txt((ex1 + ex2) / 2, ey2 - 40, "Protoboard: colunas 3–17", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
-    s.append(txt((ex1 + ex2) / 2, ey2 - 24, "pinos nas linhas b (sup.) e i (inf.)", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
+    s.append(txt((ex1 + ex2) / 2, ey2 - 34, "Protoboard: colunas 3–17", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
+    s.append(txt((ex1 + ex2) / 2, ey2 - 18, "pinos nas linhas b (sup.) e i (inf.)", 10.5, "#0369a1", weight="600", family="Consolas, monospace"))
     L = [(330, "VIN (5V USB)"), (380, "GND (Sup)"), (560, "GPIO35 · ADC1_CH7"), (640, "GPIO34 · DO LDR")]
     R = [(330, "3V3 (Saída)"), (380, "GND (Inf)"), (460, "GPIO22 · SCL"), (510, "GPIO21 · SDA"), (590, "GPIO17 · TX2"),
          (670, "GPIO16 · RX2 (Reed Pluv)")]
@@ -654,16 +654,16 @@ def build_schematic_svg() -> str:
     
     # Alimentação do ESP32
     s.append(netlabel(596, 330, "+5V", "#dc2626", "end", 2))
-    s.append(bbtag(604, 322, "a3"))
-    s.append(sline([(600, 380), (600, 395)], step=2)); s.append(gnd(600, 395, 2))
+    s.append(bbtag(604, 320, "a3", "start"))
+    s.append(txt(590, 312, "VIN (Alim. Trilho Sup. +5V)", 9.5, "#dc2626", anchor="end", weight="600"))
+    s.append(sline([(600, 380), (600, 400)], step=2)); s.append(gnd(600, 400, 2))
     s.append(bbtag(608, 372, "a4 (GND Sup)"))
     
     s.append(netlabel(924, 330, "+3V3", "#ea580c", "start", 2))
-    s.append(bbtag(916, 322, "j3", "end"))
-    s.append(sline([(920, 380), (920, 395)], step=2)); s.append(gnd(920, 395, 2))
+    s.append(bbtag(916, 320, "j3", "end"))
+    s.append(txt(930, 312, "3V3 (Alim. Trilho Inf. +3V3)", 9.5, "#ea580c", anchor="start", weight="600"))
+    s.append(sline([(920, 380), (920, 400)], step=2)); s.append(gnd(920, 400, 2))
     s.append(bbtag(912, 372, "j4 (GND Inf)", "end"))
-    s.append(txt(620, 435, "VIN = 5V da USB → Trilho Superior (+)", 10, "#64748b", anchor="end", weight="500"))
-    s.append(txt(905, 435, "3V3 → Trilho Inferior (+)", 10, "#64748b", anchor="start", weight="500"))
 
     # ---------------- MQ-135 + Divisor 10k/20k (5V) ----------------
     s.append(block(130, 240, 330, 420, "MQ-135", "qualidade do ar · módulo 5V", "#1d4ed8", 7))
@@ -675,19 +675,21 @@ def build_schematic_svg() -> str:
     s.append(f'<path d="M346,314 l12,12 M358,314 l-12,12" stroke="#94a3b8" stroke-width="2"/>')
     s.append(txt(366, 324, "n/c", 10, "#94a3b8", anchor="start"))
     s.append(pinlab(322, 370, "AO", "end"))
-    s.append(f'<g class="net" data-step="7">{sline([(330, 370), (360, 370)])}{zig_h(360, 450, 370)}{sline([(450, 370), (480, 370)])}'
-             f'{dot(480, 370)}{zig_v(480, 390, 470)}{sline([(480, 370), (480, 390)])}{sline([(480, 470), (480, 480)])}'
-             f'{sline([(480, 370), (560, 370), (560, 560), (600, 560)], "#1e88e5", 2.6)}</g>')
-    s.append(gnd(480, 480, 7))
-    s.append(txt(405, 356, "R1 10 kΩ", 11, INK, weight="700")); s.append(bbtag(368, 390, "b48→b52"))
-    s.append(txt(494, 426, "R2 20 kΩ", 11, INK, anchor="start", weight="700")); s.append(bbtag(494, 442, "c52→c56", "start"))
-    s.append(bbtag(494, 458, "a56→GND Sup", "start"))
-    s.append(bbtag(130, 236 - 20, "e45–e48", "start"))
-    s.append(txt(566, 470, "≤ 3,3 V", 10, "#1e88e5", anchor="start", weight="700"))
-    s.append(bbtag(604, 552, "a13"))
-    s.append(bbtag(500, 364, "a52→a13", "start"))
-    s.append(txt(130, 500, "AO pode atingir 5 V → divisor 10k/20k para o ADC1", 10, "#b91c1c", anchor="start", weight="700"))
-    s.append(txt(130, 514, "GND do divisor retorna no TRILHO SUPERIOR (tn56)", 10, "#1e40af", anchor="start", weight="600"))
+    s.append(f'<g class="net" data-step="7">{sline([(330, 370), (360, 370)])}{zig_h(360, 430, 370)}{sline([(430, 370), (460, 370)])}'
+             f'{dot(460, 370)}{zig_v(460, 395, 465)}{sline([(460, 370), (460, 395)])}{sline([(460, 465), (460, 485)])}'
+             f'{sline([(460, 370), (535, 370), (535, 560), (600, 560)], "#1e88e5", 2.6)}</g>')
+    s.append(gnd(460, 485, 7))
+    s.append(txt(395, 352, "R1 10 kΩ", 11, INK, weight="700")); s.append(bbtag(395, 392, "b48→b52", "middle"))
+    # R2 labels posicionados à esquerda de R2 para nunca colidir com o fio azul da direita
+    s.append(txt(445, 420, "R2 20 kΩ", 11, INK, anchor="end", weight="700"))
+    s.append(bbtag(445, 436, "c52→c56", "end"))
+    s.append(bbtag(445, 452, "a56→GND Sup", "end"))
+    s.append(bbtag(130, 216, "e45–e48", "start"))
+    s.append(txt(544, 465, "≤ 3,3 V (ADC1)", 10, "#1e88e5", anchor="start", weight="700"))
+    s.append(bbtag(604, 550, "a13"))
+    s.append(bbtag(468, 360, "a52→a13", "start"))
+    s.append(txt(130, 492, "AO pode atingir 5 V → divisor 10k/20k para o ADC1", 10, "#b91c1c", anchor="start", weight="700"))
+    s.append(txt(130, 508, "GND do divisor retorna no TRILHO SUPERIOR (tn56)", 10, "#1e40af", anchor="start", weight="600"))
 
     # ---------------- MÓDULO LDR DIGITAL (LM393) ----------------
     s.append(block(130, 580, 370, 750, "Módulo LDR Digital", "LM393 · saída digital D0 (Active-Low)", "#ea580c", 5))
@@ -697,71 +699,79 @@ def build_schematic_svg() -> str:
     s.append(pinlab(210, 738, "GND (Inf)", "middle"))
     s.append(pinlab(362, 660, "DO", "end"))
     s.append(f'<g class="net" data-step="5">{sline([(370, 660), (450, 660), (450, 640), (600, 640)], "#ffb300", 2.6)}</g>')
-    s.append(bbtag(376, 652, "i23 / f23", "start"))
-    s.append(bbtag(604, 632, "a14"))
+    s.append(bbtag(376, 650, "i23 / f23", "start"))
+    s.append(bbtag(604, 630, "a14"))
     s.append(txt(250, 632, "Trimpot Limiar", 9.5, "#475569", weight="600"))
-    s.append(txt(250, 646, "Comparador LM393", 9.5, "#475569", weight="600"))
+    s.append(txt(250, 648, "Comparador LM393", 9.5, "#475569", weight="600"))
     s.append(bbtag(130, 775, "f21–f23 (VCC GND DO) · dispensa resistores externos", "start"))
     s.append(txt(130, 792, "Claro: DO = LOW (~0V)  |  Escuro: DO = HIGH (~3,3V)", 10, "#475569", anchor="start", weight="500"))
 
     # ---------------- BMP280 ----------------
-    s.append(block(1100, 250, 1290, 410, "BMP280", "I²C · endereço 0x76", "#7e22ce", 3))
-    s.append(sline([(1150, 250), (1150, 228)], step=3)); s.append(netlabel(1150, 216, "+3V3", "#ea580c", step=3))
-    s.append(pinlab(1150, 264, "VCC", "middle"))
-    s.append(sline([(1150, 410), (1150, 426)], step=3)); s.append(gnd(1150, 426, 3)); s.append(pinlab(1150, 398, "GND", "middle"))
-    s.append(sline([(1240, 410), (1240, 426)], step=3)); s.append(gnd(1240, 426, 3)); s.append(pinlab(1240, 398, "SDO", "middle"))
-    s.append(pinlab(1108, 300, "SCL", "start")); s.append(pinlab(1108, 340, "SDA", "start"))
+    s.append(block(1100, 240, 1290, 400, "BMP280", "I²C · endereço 0x76", "#7e22ce", 3))
+    s.append(sline([(1150, 240), (1150, 218)], step=3)); s.append(netlabel(1150, 206, "+3V3", "#ea580c", step=3))
+    s.append(pinlab(1150, 254, "VCC", "middle"))
+    s.append(sline([(1150, 400), (1150, 420)], step=3)); s.append(gnd(1150, 420, 3)); s.append(pinlab(1150, 388, "GND", "middle"))
+    s.append(sline([(1240, 400), (1240, 420)], step=3)); s.append(gnd(1240, 420, 3)); s.append(pinlab(1240, 388, "SDO", "middle"))
+    s.append(pinlab(1108, 290, "SCL", "start")); s.append(pinlab(1108, 340, "SDA", "start"))
     s.append(pinlab(1282, 330, "CSB", "end")); s.append(txt(1300, 334, "n/c (pull-up interno)", 9.5, "#94a3b8", anchor="start"))
-    s.append(f'<g class="net" data-step="3">{sline([(920, 460), (1000, 460), (1000, 300), (1100, 300)], "#ca8a04", 2.6)}'
-             f'{sline([(920, 510), (1030, 510), (1030, 340), (1100, 340)], "#16a34a", 2.6)}</g>')
+    s.append(f'<g class="net" data-step="3">{sline([(920, 460), (980, 460), (980, 290), (1100, 290)], "#ca8a04", 2.6)}'
+             f'{sline([(920, 510), (950, 510), (950, 340), (1100, 340)], "#16a34a", 2.6)}</g>')
     s.append(bbtag(916, 452, "j16", "end")); s.append(bbtag(916, 502, "j13", "end"))
-    s.append(bbtag(1040, 294, "i31")); s.append(bbtag(1040, 334, "i32"))
-    s.append(bbtag(1100, 462, "f29–f34 · SDO no GND fixa addr 0x76"))
+    s.append(bbtag(1030, 282, "i31")); s.append(bbtag(1030, 332, "i32"))
+    # SDO note à direita do pino para não colidir com o DHT22 abaixo
+    s.append(bbtag(1255, 415, "SDO no GND (0x76)", "start"))
+    s.append(bbtag(1255, 429, "f29–f34", "start"))
 
     # ---------------- DHT22 ----------------
-    s.append(block(1100, 490, 1290, 580, "DHT22", "AM2302 · 1-Wire Digital", "#475569", 4))
-    s.append(sline([(1160, 490), (1160, 472)], step=4)); s.append(netlabel(1160, 460, "+3V3", "#ea580c", step=4))
-    s.append(pinlab(1160, 503, "VCC", "middle"))
-    s.append(sline([(1160, 580), (1160, 592)], step=4)); s.append(gnd(1160, 592, 4)); s.append(pinlab(1160, 569, "GND", "middle"))
-    s.append(pinlab(1108, 550, "DATA", "start"))
-    s.append(f'<g class="net" data-step="4">{sline([(920, 590), (1020, 590), (1020, 550), (1100, 550)], "#64748b", 2.6)}{dot(1040, 550)}'
-             f'{sline([(1040, 550), (1040, 530)])}{zig_v(1040, 460, 530)}{sline([(1040, 460), (1040, 450)])}</g>')
-    s.append(netlabel(1040, 438, "+3V3", "#ea580c", step=4))
-    s.append(txt(1052, 495, "R_pull 10 kΩ", 10.5, INK, anchor="start", weight="700"))
-    s.append(bbtag(1052, 510, "h38→h42", "start"))
-    s.append(bbtag(916, 582, "j9", "end")); s.append(bbtag(964, 582, "i38"))
-    s.append(bbtag(1296, 550, "f37–f40", "start"))
+    s.append(block(1100, 515, 1290, 615, "DHT22", "AM2302 · 1-Wire Digital", "#475569", 4))
+    s.append(sline([(1160, 515), (1160, 492)], step=4)); s.append(netlabel(1160, 480, "+3V3", "#ea580c", step=4))
+    s.append(pinlab(1160, 528, "VCC", "middle"))
+    s.append(sline([(1160, 615), (1160, 635)], step=4)); s.append(gnd(1160, 635, 4)); s.append(pinlab(1160, 604, "GND", "middle"))
+    s.append(pinlab(1108, 565, "DATA", "start"))
+    s.append(f'<g class="net" data-step="4">{sline([(920, 590), (1010, 590), (1010, 565), (1100, 565)], "#64748b", 2.6)}{dot(1040, 565)}'
+             f'{sline([(1040, 565), (1040, 550)])}{zig_v(1040, 485, 550)}{sline([(1040, 485), (1040, 460)])}</g>')
+    s.append(netlabel(1040, 448, "+3V3", "#ea580c", step=4))
+    s.append(txt(1040, 466, "R_pull 10 kΩ", 10, INK, anchor="middle", weight="700"))
+    s.append(bbtag(1040, 478, "h38→h42", "middle"))
+    s.append(bbtag(916, 582, "j9", "end")); s.append(bbtag(970, 582, "i38"))
+    s.append(bbtag(1296, 565, "f37–f40", "start"))
 
     # ---------------- PLUVIÔMETRO: CAÇAMBA BASCULANTE (REED SWITCH) ----------------
-    s.append(block(1050, 660, 1480, 840, "Pluviômetro de Caçamba Basculante", "Tipping Bucket · Sensor Magnético Reed Switch (Sem HX711)", "#0284c7", 6))
-    s.append(pinlab(1058, 710, "Sinal (Reed)", "start"))
-    s.append(pinlab(1058, 780, "GND (Reed)", "start"))
+    s.append(block(1040, 675, 1540, 880, "Pluviômetro de Caçamba Basculante", "Sensor Magnético Reed Switch · Caçamba Basculante (Sem HX711)", "#0284c7", 6))
     
-    # Símbolo da ampola reed switch com o ímã
+    # Rótulos dos terminais posicionados ACIMA das linhas (evita fio cortando texto)
+    s.append(txt(1055, 764, "Sinal (Reed)", 10.5, INK, anchor="start", weight="700"))
+    s.append(bbtag(1055, 777, "f58 → i58 (Perna 1)", "start"))
+    s.append(txt(1055, 824, "GND (Reed)", 10.5, INK, anchor="start", weight="700"))
+    s.append(bbtag(1055, 837, "f62 → j62 (Perna 2)", "start"))
+    
+    # Símbolo da ampola reed switch com o ímã móvel
     s.append(f'<g class="net" data-step="6">'
-             f'{sline([(920, 670), (990, 670), (990, 710), (1050, 710)], "#0284c7", 2.6)}'
-             f'<circle cx="1180" cy="710" r="3.5" fill="{INK}"/><circle cx="1230" cy="710" r="3.5" fill="{INK}"/>'
-             f'<line x1="1180" y1="710" x2="1225" y2="700" stroke="{INK}" stroke-width="2.4" stroke-linecap="round"/>'
-             f'<rect x="1170" y="694" width="70" height="30" rx="6" fill="#a7f3d0" fill-opacity=".3" stroke="#0284c7" stroke-dasharray="3,3"/>'
-             # Ímã na caçamba móvel
-             f'<rect x="1200" y="668" width="14" height="18" rx="2" fill="#ef4444" stroke="#b91c1c" stroke-width="1"/>'
-             f'<rect x="1207" y="668" width="7" height="18" rx="1" fill="#3b82f6"/>'
-             f'<path d="M1190,676 C1196,664 1218,664 1224,676" fill="none" stroke="#64748b" stroke-width="1.4" stroke-dasharray="2,2"/>'
-             f'{sline([(1230, 710), (1280, 710), (1280, 780), (1050, 780)])}'
-             f'{sline([(1050, 780), (1010, 780), (1010, 805)])}</g>')
-    s.append(gnd(1010, 805, 6))
-    
+             f'{sline([(920, 670), (970, 670), (970, 788), (1140, 788)], "#0284c7", 2.6)}'
+             f'<circle cx="1140" cy="788" r="3.5" fill="{INK}"/><circle cx="1185" cy="788" r="3.5" fill="{INK}"/>'
+             f'<line x1="1140" y1="788" x2="1182" y2="775" stroke="{INK}" stroke-width="2.6" stroke-linecap="round"/>'
+             f'<rect x="1126" y="770" width="76" height="34" rx="7" fill="#a7f3d0" fill-opacity=".35" stroke="#0284c7" stroke-dasharray="3,3"/>'
+             # Ímã na caçamba móvel (com folga vertical segura da lâmina e do subtítulo)
+             f'<rect x="1150" y="744" width="12" height="14" rx="2" fill="#ef4444" stroke="#b91c1c" stroke-width="1"/>'
+             f'<rect x="1162" y="744" width="12" height="14" rx="2" fill="#3b82f6" stroke="#1d4ed8" stroke-width="1"/>'
+             f'<path d="M1144,750 C1150,740 1174,740 1180,750" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="2,2"/>'
+             f'{sline([(1185, 788), (1215, 788), (1215, 848), (1040, 848)])}'
+             f'{sline([(1040, 848), (1010, 848), (1010, 868)])}</g>')
+    s.append(gnd(1010, 868, 6))
+    s.append(txt(1162, 736, "Ímã na Báscula", 9, "#b91c1c", anchor="middle", weight="700"))
     s.append(bbtag(916, 662, "j8 (GPIO16)", "end"))
-    s.append(bbtag(1054, 700, "f58 → i58 (Perna 1)"))
-    s.append(bbtag(1054, 770, "f62 → j62 (Perna 2 → GND Inf)"))
-    s.append(txt(1207, 658, "Ímã na Báscula", 9, "#b91c1c", weight="700"))
-    s.append(txt(1330, 715, "1 basculada = 0,25 mm de chuva", 10.5, "#0284c7", weight="700"))
-    s.append(txt(1330, 735, "ESP32: pinMode(16, INPUT_PULLUP)", 9.5, "#475569", weight="600"))
-    s.append(txt(1330, 755, "Interrupção: FALLING (Debounce 80ms)", 9.5, "#475569", weight="600"))
-    s.append(txt(1330, 780, "Ampola pura de 2 pernas (sem placa/VCC)", 10, "#15803d", weight="700"))
+
+    # Card de Especificações Técnicas (isolado no lado direito)
+    s.append(f'<rect x="1245" y="736" width="280" height="130" rx="6" fill="#fff" stroke="#93c5fd" stroke-width="1.2"/>')
+    s.append(txt(1258, 755, "FUNCIONAMENTO DO PULSO", 10, "#0369a1", anchor="start", weight="800"))
+    s.append(txt(1258, 776, "• 1 báscula = 0,25 mm de chuva", 10.5, "#0f172a", anchor="start", weight="700"))
+    s.append(txt(1258, 797, "• ESP32: pinMode(16, INPUT_PULLUP)", 9.8, "#334155", anchor="start", weight="600"))
+    s.append(txt(1258, 818, "• Interrupção: FALLING (Debounce 80ms)", 9.8, "#334155", anchor="start", weight="600"))
+    s.append(txt(1258, 839, "• Ampola pura de 2 pernas (sem placa/VCC)", 10, "#15803d", anchor="start", weight="700"))
+    s.append(txt(1258, 856, "• Contato fecha com GND a cada báscula", 9, "#64748b", anchor="start", weight="500"))
 
     # ---------------- notas / carimbo ----------------
-    s.append(f'<rect x="30" y="890" width="1040" height="114" rx="6" fill="#fff" stroke="#cbd5e1"/>')
+    s.append(f'<rect x="32" y="890" width="1030" height="116" rx="6" fill="#fff" stroke="#cbd5e1"/>')
     notes = [
         "1. PLUVIÔMETRO BASCULANTE (SEM HX711): Opera diretamente por pulsos mecânicos/magnéticos no GPIO 16 via Reed Switch.",
         "2. COERÊNCIA DE MALHA: Sensores de 3,3V fecham terra no Trilho Inferior; o MQ-135 (5V) fecha terra no Trilho Superior.",
@@ -770,15 +780,17 @@ def build_schematic_svg() -> str:
         "5. ADC1 SEGURO: Entradas analógicas e digitais sensíveis ficam no ADC1 (GPIO34 e GPIO35), imunes ao Wi-Fi.",
     ]
     for i, n in enumerate(notes):
-        s.append(txt(44, 912 + i * 19, n, 10.8, INK, anchor="start", weight="500"))
+        s.append(txt(50, 912 + i * 20, n, 10.8, INK, anchor="start", weight="500"))
     
-    s.append(f'<rect x="1090" y="910" width="480" height="94" fill="#fff" stroke="{INK}" stroke-width="1.6"/>')
-    s.append(f'<line x1="1090" y1="940" x2="1570" y2="940" stroke="{INK}"/><line x1="1330" y1="940" x2="1330" y2="1004" stroke="{INK}"/>')
-    s.append(txt(1100, 932, "PROJETO YUCATAN · Estação Meteorológica IoT (UNIP PD2)", 11, INK, anchor="start", weight="800"))
-    s.append(txt(1100, 960, "Esquema Elétrico com Referências Protoboard", 10.5, INK, anchor="start"))
-    s.append(txt(1100, 982, "Autor: Matheus Nunes da Silva", 10.5, INK, anchor="start"))
-    s.append(txt(1340, 960, "Reed Switch Puro (Sem Placa)", 10.5, "#0284c7", anchor="start", weight="700"))
-    s.append(txt(1340, 982, "Rev. D (Pluviômetro Direto) · 2026-11", 10.5, INK, anchor="start"))
+    s.append(f'<rect x="1080" y="890" width="490" height="116" fill="#fff" stroke="{INK}" stroke-width="1.6"/>')
+    s.append(f'<line x1="1080" y1="925" x2="1570" y2="925" stroke="{INK}"/><line x1="1330" y1="925" x2="1330" y2="1006" stroke="{INK}"/>')
+    s.append(txt(1095, 915, "PROJETO YUCATAN · Estação Meteorológica IoT (UNIP PD2)", 11, INK, anchor="start", weight="800"))
+    s.append(txt(1095, 948, "Esquema Elétrico com Referências Protoboard", 10.5, INK, anchor="start"))
+    s.append(txt(1095, 970, "Autor: Matheus Nunes da Silva", 10.5, INK, anchor="start", weight="600"))
+    s.append(txt(1095, 992, "Orientação: Faculdade UNIP Sorocaba", 9.5, "#64748b", anchor="start"))
+    s.append(txt(1345, 948, "Reed Switch Puro (Sem Placa)", 10.5, "#0284c7", anchor="start", weight="700"))
+    s.append(txt(1345, 970, "Rev. D (Pluviômetro Direto) · 2026-11", 10.5, INK, anchor="start"))
+    s.append(txt(1345, 992, "Compatível com MB-102 (830 furos)", 9.5, "#15803d", anchor="start", weight="600"))
     s.append("</svg>")
     return "".join(s)
 
