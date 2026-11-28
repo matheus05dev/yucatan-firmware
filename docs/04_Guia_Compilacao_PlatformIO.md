@@ -1,4 +1,4 @@
-# 04 — Guia de Compilação, Particionamento Flash & Diagnóstico (PlatformIO)
+# 04 - Guia de Compilação, Particionamento Flash & Diagnóstico (PlatformIO)
 
 Este documento detalha as configurações de compilação do [`platformio.ini`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/platformio.ini), o dimensionamento de memória Flash/RAM e os procedimentos de gravação e depuração do **Yucatan Firmware**.
 

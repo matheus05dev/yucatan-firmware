@@ -1,4 +1,4 @@
-# 03 — Segurança Embarcada: mbedTLS, AES-256-GCM (AEAD) & HMAC-SHA256
+# 03 - Segurança Embarcada: mbedTLS, AES-256-GCM (AEAD) & HMAC-SHA256
 
 Este documento especifica a implementação criptográfica nativa em C++ no arquivo [`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L107-L182), utilizando a suíte **ARM mbedTLS** embutida no SDK do ESP32 (com aceleração por hardware criptográfico nos registradores AES e SHA do chip Xtensa LX6).
 
