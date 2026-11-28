@@ -665,8 +665,19 @@ void loop() {
 
     char timeStr[20] = "00:00:00";
     struct tm timeinfo;
+    static int ultimo_dia_chuva = -1;
     if (getLocalTime(&timeinfo)) {
       strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
+      if (ultimo_dia_chuva == -1) {
+        ultimo_dia_chuva = timeinfo.tm_yday;
+      } else if (timeinfo.tm_yday != ultimo_dia_chuva) {
+        noInterrupts();
+        pulsos_chuva_reed = 0;
+        interrupts();
+        ultimo_dia_chuva = timeinfo.tm_yday;
+        Serial.println(
+            "🌅 [PLUVIOMETRO] Meia-noite (00:00 NTP) -> Acumulado diario zerado!");
+      }
     }
 
     // 1. Aquisição Direta dos Sensores Físicos Reais
