@@ -1,4 +1,4 @@
-# 02 — Base da Geolocalização: Geometria, Lógica Bitwise (`0xFD`) & Min-Heap na Stack
+# 02 - Base da Geolocalização: Geometria, Lógica Bitwise (`0xFD`) & Min-Heap na Stack
 
 Este documento consolida toda a **Base da Geolocalização** do firmware ([`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L243-L377)). A geolocalização do **Yucatan** não depende de módulos GPS em hardware (que falham em ambientes internos/cobertos), mas constrói o posicionamento a partir dos sinais das múltiplas redes Wi-Fi próximas à estação.
 
@@ -42,7 +42,7 @@ Para detectar se dois sinais captados $m_1$ e $m_2$ pertencem à **mesma antena 
 
 $$\text{Clone}(m_1, m_2) \iff R_{\text{residencial}}(m_1, m_2) \lor R_{\text{enterprise}}(m_1, m_2)$$
 
-### 2.1. Regra A — Roteadores Residenciais / ISPs ($R_{\text{residencial}}$)
+### 2.1. Regra A - Roteadores Residenciais / ISPs ($R_{\text{residencial}}$)
 Modems residenciais Dual-Band mantêm os **5 primeiros octetos idênticos** e variam apenas o último byte (`m[5]`):
 
 $$R_{\text{residencial}}(m_1, m_2) \iff \bigwedge_{k=0}^{4} \left(m_1[k] = m_2[k]\right)$$
@@ -53,8 +53,8 @@ bool regra_residencial =
      m1[3] == m2[3] && m1[4] == m2[4]);
 ```
 
-### 2.2. Regra B — Access Points Corporativos (Cisco/Aruba) e a Máscara `0xFD` ($R_{\text{enterprise}}$)
-Controladoras Wi-Fi corporativas criam BSSIDs virtuais variando o 4º octeto (`m[3]`) e invertendo o **Bit $b_1$ (segundo bit menos significativo do 1º octeto `m[0]`)** — o bit **U/L (*Universal / Local Administered*, `0x02`)** do padrão IEEE 802.3.
+### 2.2. Regra B - Access Points Corporativos (Cisco/Aruba) e a Máscara `0xFD` ($R_{\text{enterprise}}$)
+Controladoras Wi-Fi corporativas criam BSSIDs virtuais variando o 4º octeto (`m[3]`) e invertendo o **Bit $b_1$ (segundo bit menos significativo do 1º octeto `m[0]`)** - o bit **U/L (*Universal / Local Administered*, `0x02`)** do padrão IEEE 802.3.
 
 Para neutralizar a inversão do bit `b1` sem alterar os demais 7 bits do octeto, aplicamos o operador **Bitwise AND (`&`)** com a máscara hexadecimal **`0xFD`** (`11111101` em binário):
 
@@ -101,7 +101,7 @@ A trava de **`64` redes únicas** aplicada na Seção 2 altera completamente o f
 * **Fluxo Real no Firmware (`64` Cap $\to$ Min-Heap de `10` Nós)**:
   1. **Barragem na Seção 2**: Das $200$ redes brutas captadas por `WiFi.scanNetworks()`, as redes gêmeas (`2.4`/`5 GHz` e SSIDs virtuais) são colapsadas no mesmo slot e a leitura para imediatamente ao atingir **`aps_count = 64` roteadores físicos distintos**. As redes excedentes do buffer de 200 nem sequer consomem ciclos de ordenação.
   2. **`Build-Heap` Inicial ($O(K)$, Linhas 301–336)**: Os primeiros $K = 10$ roteadores únicos (`rssi_salvos[0..9]`) são copiados para a Min-Heap na Stack (`heap_rssi[10]`, `heap_macs[10][6]`) e estruturados com apenas $\lfloor 10/2 \rfloor = 5$ chamadas de `heapify`.
-  3. **Seleção *Streaming* Limitada a 54 Iterações (Linhas 339–346)**: O laço `for (int i = top_n; i < aps_count; i++)` **nunca percorre 200 redes** — ele itera apenas do índice `10` até no máximo `63` (**máximo de $64 - 10 = 54$ comparações de raiz**!).
+  3. **Seleção *Streaming* Limitada a 54 Iterações (Linhas 339–346)**: O laço `for (int i = top_n; i < aps_count; i++)` **nunca percorre 200 redes** - ele itera apenas do índice `10` até no máximo `63` (**máximo de $64 - 10 = 54$ comparações de raiz**!).
      * Se `rssi_salvos[i] <= heap_rssi[0]` (mais fraco que o pior do Top-10), o descarte é instantâneo em **$O(1)$** (1 única instrução `CMP` de CPU).
      * Se `rssi_salvos[i] > heap_rssi[0]`, substitui a raiz e executa `heapify(10, 0)`, que desce no máximo $\lfloor \log_2 10 \rfloor = 3$ níveis. No pior caso absoluto (todos os 54 roteadores em ordem crescente de potência), a fase de *streaming* realiza no máximo **$54 \times 3 = 162$ trocas** (em vez das $\sim 660$ operações de um fluxo de 200 redes).
 
@@ -148,13 +148,13 @@ Diferente da *Triangulação* (que mede ângulos de incidência de antenas), a a
 
 > [!IMPORTANT]
 > **Onde essa matemática roda na prática? (Fluxo ESP32 $\to$ API $\to$ Google $\to$ API)**
-> Para montar e resolver o sistema matricial de Trilateração ($A \cdot X = B$), é obrigatório conhecer previamente a **coordenada geográfica exata $(x_i, y_i)$ de cada roteador Wi-Fi vizinho**. Como nem o ESP32 nem o banco PostgreSQL local possuem um mapa mundial com a latitude/longitude dos roteadores da cidade, **o cálculo da equação FSPL e a inversão da matriz de Mínimos Quadrados (OLS/WLS) não são executados em funções C++ ou Python locais — eles rodam dentro do motor da Google Geolocation API**, que detém a base global `BSSID` $\mapsto (x_i, y_i)$.
+> Para montar e resolver o sistema matricial de Trilateração ($A \cdot X = B$), é obrigatório conhecer previamente a **coordenada geográfica exata $(x_i, y_i)$ de cada roteador Wi-Fi vizinho**. Como nem o ESP32 nem o banco PostgreSQL local possuem um mapa mundial com a latitude/longitude dos roteadores da cidade, **o cálculo da equação FSPL e a inversão da matriz de Mínimos Quadrados (OLS/WLS) não são executados em funções C++ ou Python locais - eles rodam dentro do motor da Google Geolocation API**, que detém a base global `BSSID` $\mapsto (x_i, y_i)$.
 >
 > **A ordem real do processamento entre os sistemas é:**
 > 1. **ESP32 (`estacao.cpp`)**: Faz o **pré-condicionamento físico e matricial** (aplica a máscara `0xFD` + trava de 64 APs para evitar colapso de GDOP na Matriz $A$, e usa a Min-Heap Top-10 para podar o erro exponencial da função FSPL). Em seguida, cifra a lista em `AES-256-GCM` e publica no MQTT.
-> 2. **Yucatan API — Recepção (`mqtt.py` $\to$ `crypto.py` $\to$ `service.py`)**: A API recebe o pacote MQTT do ESP32, **descriptografa o `AES-256-GCM` em RAM** e envia os 10 `[macAddress, signalStrength]` via HTTP POST para a **Google Geolocation API**.
+> 2. **Yucatan API - Recepção (`mqtt.py` $\to$ `crypto.py` $\to$ `service.py`)**: A API recebe o pacote MQTT do ESP32, **descriptografa o `AES-256-GCM` em RAM** e envia os 10 `[macAddress, signalStrength]` via HTTP POST para a **Google Geolocation API**.
 > 3. **Google Geolocation API (Motor Externo)**: Cruza os BSSIDs no mapa mundial $(x_i, y_i)$, converte os RSSIs em distâncias (FSPL) e resolve o sistema de equações por Mínimos Quadrados Ponderados (WLS), devolvendo `(exact_lat, exact_lng, accuracy)` para a API.
-> 4. **Yucatan API — Pós-Processamento (`service.py` $\to$ `weather_math.py`)**: Com a coordenada em mãos, a API consulta a altitude (Eixo $Z$) e o endereço (POI) no Google Maps, trunca a coordenada pública em 3 casas decimais e executa **nativamente em Python** a equação esférica de **Haversine** (`calculate_haversine_distance`) para auditoria LGPD.
+> 4. **Yucatan API - Pós-Processamento (`service.py` $\to$ `weather_math.py`)**: Com a coordenada em mãos, a API consulta a altitude (Eixo $Z$) e o endereço (POI) no Google Maps, trunca a coordenada pública em 3 casas decimais e executa **nativamente em Python** a equação esférica de **Haversine** (`calculate_haversine_distance`) para auditoria LGPD.
 
 ```mermaid
 flowchart TD
@@ -186,7 +186,7 @@ flowchart TD
 
 ---
 
-### 4.1. Transformando Potência de Rádio (RSSI) em Distância (FSPL) — *Por que a Min-Heap filtra o Top-10?*
+### 4.1. Transformando Potência de Rádio (RSSI) em Distância (FSPL) - *Por que a Min-Heap filtra o Top-10?*
 No modelo físico de propagação usado pelos motores de radiolocalização, a potência `signalStrength` (`RSSI` em dBm) enviada pelo nosso JSON é convertida em distância métrica $d_i$ através da **Equação de Perda de Caminho (*FSPL / Log-Distance Path Loss*)**:
 
 $$d_i = 10^{\frac{\text{TxPower} - \text{RSSI}_i}{10n}}$$
@@ -202,7 +202,7 @@ Como a variável $\text{RSSI}_i$ está no **expoente de base 10**, uma oscilaç�
 
 ---
 
-### 4.2. O Sistema de Equações Circunferenciais e OLS — *Por que o Bitmask `0xFD` funde os clones?*
+### 4.2. O Sistema de Equações Circunferenciais e OLS - *Por que o Bitmask `0xFD` funde os clones?*
 Conhecendo as coordenadas $(x_i, y_i)$ de cada BSSID no seu banco de dados global e os raios $d_i$ obtidos via FSPL, o estimador monta um sistema de $K$ equações circunferenciais:
 
 $$(X - x_i)^2 + (Y - y_i)^2 = d_i^2 \quad (i = 1, \dots, K)$$
@@ -238,7 +238,7 @@ Para visualizar o que o estimador resolve a partir de $3$ roteadores distintos f
 * **Roteador 2**: Coordenadas locais $(x_2=10, y_2=0)$. Distância convertida: $d_2 = \sqrt{50} \approx 7.07\text{ m}$ ($d_2^2 = 50$)
 * **Roteador 3**: Coordenadas locais $(x_3=5, y_3=10)$. Distância convertida: $d_3 = 5\text{ m}$ ($d_3^2 = 25$)
 
-**Passo A — Subtraindo a equação da âncora (Linearização)**:
+**Passo A - Subtraindo a equação da âncora (Linearização)**:
 * Montamos as linhas da Matriz $A$ observando $2(x_i - x_1)$ e $2(y_i - y_1)$:
   * **Linha R2**: $2(10-0) = 20 \quad | \quad 2(0-0) = 0 \implies [20 \quad 0]$
   * **Linha R3**: $2(5-0) = 10 \quad | \quad 2(10-0) = 20 \implies [10 \quad 20]$
@@ -246,7 +246,7 @@ Para visualizar o que o estimador resolve a partir de $3$ roteadores distintos f
   * **Componente R2**: $(50 - 50) - (0 - 100) - (0 - 0) = 100$
   * **Componente R3**: $(50 - 25) - (0 - 25) - (0 - 100) = 25 + 25 + 100 = 150$
 
-**Passo B — Resolvendo o Sistema Matricial ($A \cdot X = B$)**:
+**Passo B - Resolvendo o Sistema Matricial ($A \cdot X = B$)**:
 
 $$\begin{bmatrix} 20 & 0 \\ 10 & 20 \end{bmatrix} \begin{bmatrix} X \\ Y \end{bmatrix} = \begin{bmatrix} 100 \\ 150 \end{bmatrix}$$
 

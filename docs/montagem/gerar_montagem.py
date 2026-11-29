@@ -198,7 +198,7 @@ def draw_esp32() -> str:
     used = {"VIN", "GND", "D35", "D34", "3V3", "RX2", "TX2", "D21", "D22"}
     x1, x2 = X(3) - 3.6 * P, X(17) + 2.6 * P
     y1, y2 = Y("b") - 0.62 * P, Y("i") + 0.62 * P
-    s = ['<g class="part" data-step="1"><title>ESP32 DevKit V1 (30 pinos) — colunas 3 a 17, pinos nas linhas b e i</title>']
+    s = ['<g class="part" data-step="1"><title>ESP32 DevKit V1 (30 pinos) - colunas 3 a 17, pinos nas linhas b e i</title>']
     # cabo USB
     cy = (y1 + y2) / 2
     s.append(f'<path d="M0,{cy+40} C40,{cy+40} 60,{cy} 98,{cy}" fill="none" stroke="#1a1a1a" stroke-width="11" stroke-linecap="round"/>')
@@ -243,7 +243,7 @@ def draw_bmp280() -> str:
     pins = ["VCC", "GND", "SCL", "SDA", "CSB", "SDO"]
     x1, x2 = X(29) - 0.75 * P, X(34) + 0.75 * P
     y1, y2 = Y("f") - 4.6 * P, Y("f") + 0.7 * P
-    s = ['<g class="part" data-step="3"><title>BMP280 (GY-BMP280) — colunas 29 a 34, linha f</title>']
+    s = ['<g class="part" data-step="3"><title>BMP280 (GY-BMP280) - colunas 29 a 34, linha f</title>']
     s.append(f'<rect x="{x1+2}" y="{y1+4}" width="{x2-x1}" height="{y2-y1}" rx="4" fill="#000" opacity=".3"/>')
     s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="4" fill="#6a1b9a" stroke="#4a148c"/>')
     for hx in (x1 + 10, x2 - 10):
@@ -265,7 +265,7 @@ def draw_dht22() -> str:
     pins = ["VCC", "DATA", "NC", "GND"]
     x1, x2 = X(36.5) - 0.5 * P, X(40.5) + 0.5 * P
     y1, y2 = Y("f") - 9.4 * P, Y("f") - 0.55 * P
-    s = ['<g class="part" data-step="4"><title>DHT22 / AM2302 — colunas 37 a 40, linha f</title>']
+    s = ['<g class="part" data-step="4"><title>DHT22 / AM2302 - colunas 37 a 40, linha f</title>']
     for i in range(4):
         x = X(37 + i)
         s.append(f'<rect x="{x-1.3}" y="{y2-2}" width="2.6" height="{Y("f")-y2+2}" fill="#bdbdbd"/>')
@@ -291,7 +291,7 @@ def draw_ldr_module() -> str:
     x1, x2 = X(21) - 0.75 * P, X(23) + 0.75 * P
     y1, y2 = Y("f") - 5.5 * P, Y("f") + 0.65 * P
     cx = (x1 + x2) / 2
-    s = ['<g class="part" data-step="5"><title>Módulo LDR Digital (LM393: VCC, GND, DO) — colunas 21 a 23, linha f</title>']
+    s = ['<g class="part" data-step="5"><title>Módulo LDR Digital (LM393: VCC, GND, DO) - colunas 21 a 23, linha f</title>']
     s.append(f'<rect x="{x1+2}" y="{y1+4}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#000" opacity=".3"/>')
     s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="5" fill="#0d47a1" stroke="#1565c0" stroke-width="1.5"/>')
     
@@ -328,7 +328,7 @@ def draw_ldr_module() -> str:
 
 def draw_pluviometro_externo() -> str:
     """Ilustração da Ampola Reed Switch de Vidro (2 arames axiais) na protoboard e do Pluviômetro."""
-    s = ['<g class="part" data-step="6"><title>Ampola Reed Switch Magnética (Tubo de Vidro com Arame de Ponta a Ponta) — Sem Plaquinha, Sem Polaridade!</title>']
+    s = ['<g class="part" data-step="6"><title>Ampola Reed Switch Magnética (Tubo de Vidro com Arame de Ponta a Ponta) - Sem Plaquinha, Sem Polaridade!</title>']
     
     # 1. Ampola Reed Switch de Vidro montada horizontalmente na protoboard (furos f58 e f62)
     # Espaçamento de 4 furos (~17 a 20 mm): ideal para dobrar os arames a 90° sem trincar o vidro!
@@ -401,7 +401,7 @@ def draw_pluviometro_externo() -> str:
 
     # Rótulo explicativo do pluviômetro
     s.append(txt(pcx, py2 - 32, "PLUVIÔMETRO DE CAÇAMBA BASCULANTE", 10.5, "#ffffff", weight="800"))
-    s.append(txt(pcx, py2 - 16, "Cabo de 2 vias conecta nos mesmos furos (f58 e f62) · 0,25 mm/pulso", 8.2, "#38bdf8", weight="600"))
+    s.append(txt(pcx, py2 - 16, "Cabo de 2 vias conecta nos mesmos furos (f58 e f62) · 0,318 mm por basculada", 8.2, "#38bdf8", weight="600"))
 
     # 3. Fios do pluviômetro externo conectando na protoboard
     cable_sinal = [(rx - 12, ry), (px1 - 20, ry), (px1 - 20, Y("f") - 35), (x_sinal, Y("f") - 35), (x_sinal, cy)]
@@ -423,7 +423,7 @@ def draw_mq135() -> str:
     cx = (X(45) + X(48)) / 2
     x1, x2 = cx - 4 * P, cx + 4 * P
     y1, y2 = Y("e") - 0.7 * P, Y("e") + 12.2 * P
-    s = ['<g class="part" data-step="7"><title>MQ-135 (módulo) — colunas 45 a 48, linha e (alimentado no trilho superior +5V e GND)</title>']
+    s = ['<g class="part" data-step="7"><title>MQ-135 (módulo) - colunas 45 a 48, linha e (alimentado no trilho superior +5V e GND)</title>']
     s.append(f'<rect x="{x1+3}" y="{y1+5}" width="{x2-x1}" height="{y2-y1}" rx="6" fill="#000" opacity=".3"/>')
     s.append(f'<rect x="{x1}" y="{y1}" width="{x2-x1}" height="{y2-y1}" rx="6" fill="#1d5fae" stroke="#0f3f7a"/>')
     for hx, hy in ((x1 + 11, y2 - 11), (x2 - 11, y2 - 11)):
@@ -473,7 +473,7 @@ def build_breadboard_svg() -> str:
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" id="svg-bb">', defs]
     s.append(f'<rect width="{W}" height="{H}" fill="#1f2a36"/><rect width="{W}" height="{H}" fill="url(#grid)"/>')
     s.append(txt(24, 38, "YUCATAN · Montagem em Protoboard MB-102 (830 pontos)", 22, "#ffffff", anchor="start", weight="800"))
-    s.append(txt(24, 62, "ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 — Malhas Estritamente Coerentes",
+    s.append(txt(24, 62, "ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 - Malhas Estritamente Coerentes",
                  12.5, "#9fb3c8", anchor="start", weight="500"))
     s.append(draw_breadboard())
 
@@ -485,7 +485,7 @@ def build_breadboard_svg() -> str:
     s.append(draw_pluviometro_externo())
     s.append(draw_mq135())
 
-    # resistores (DHT22 e divisor do MQ-135 apenas — LDR é módulo digital integrado!)
+    # resistores (DHT22 e divisor do MQ-135 apenas - LDR é módulo digital integrado!)
     s.append(resistor("h38", "h42", "10k", 4, "R pull-up 10 kΩ do DHT22: h38 → h42 (col. 42 vai ao +3V3)"))
     s.append(resistor("b48", "b52", "10k", 7, "R1 10 kΩ do divisor do MQ-135: b48 (AO) → b52 (nó)"))
     s.append(resistor("c52", "c56", "20k", 7, "R2 20 kΩ do divisor do MQ-135: c52 (nó) → c56 (col. 56 vai ao GND Superior)"))
@@ -764,11 +764,11 @@ def build_schematic_svg() -> str:
     # Card de Especificações Técnicas (isolado no lado direito)
     s.append(f'<rect x="1245" y="736" width="280" height="130" rx="6" fill="#fff" stroke="#93c5fd" stroke-width="1.2"/>')
     s.append(txt(1258, 755, "FUNCIONAMENTO DO PULSO", 10, "#0369a1", anchor="start", weight="800"))
-    s.append(txt(1258, 776, "• 1 báscula = 0,25 mm de chuva", 10.5, "#0f172a", anchor="start", weight="700"))
+    s.append(txt(1258, 776, "• 1 báscula = 0,318 mm de chuva", 10.5, "#0f172a", anchor="start", weight="700"))
     s.append(txt(1258, 797, "• ESP32: pinMode(16, INPUT_PULLUP)", 9.8, "#334155", anchor="start", weight="600"))
-    s.append(txt(1258, 818, "• Interrupção: FALLING (Debounce 80ms)", 9.8, "#334155", anchor="start", weight="600"))
+    s.append(txt(1258, 818, "• Leitura a cada 5 ms (debounce 20 ms)", 9.8, "#334155", anchor="start", weight="600"))
     s.append(txt(1258, 839, "• Ampola pura de 2 pernas (sem placa/VCC)", 10, "#15803d", anchor="start", weight="700"))
-    s.append(txt(1258, 856, "• Contato fecha com GND a cada báscula", 9, "#64748b", anchor="start", weight="500"))
+    s.append(txt(1258, 856, "• Fecha ou abre com o GND a cada báscula", 9, "#64748b", anchor="start", weight="500"))
 
     # ---------------- notas / carimbo ----------------
     s.append(f'<rect x="32" y="890" width="1030" height="116" rx="6" fill="#fff" stroke="#cbd5e1"/>')
@@ -832,7 +832,7 @@ TABLE = [
     (5, "Módulo LDR", "VCC", "f21 → j21", "Trilho inf. +", "3,3V (mesmo trilho de origem)"),
     (5, "Módulo LDR", "GND", "f22 → j22", "Trilho inf. −", "GND (mesmo trilho de origem)"),
     (5, "Módulo LDR", "DO", "f23 → i23", "a14 · GPIO34", "Digital LM393 (Active-Low: LOW=Claro)"),
-    (6, "Reed Switch (Vidro)", "Perna 1 (Sinal)", "f58 → i58", "j8 · GPIO16", "Interrupção FALLING (INPUT_PULLUP interno)"),
+    (6, "Reed Switch (Vidro)", "Perna 1 (Sinal)", "f58 → i58", "j8 · GPIO16", "Cada mudança = 1 basculada (INPUT_PULLUP interno)"),
     (6, "Reed Switch (Vidro)", "Perna 2 (GND)", "f62 → j62", "Trilho inf. − (bn62)", "GND no trilho inferior (Sem polaridade)"),
     (7, "MQ-135", "VCC", "e45 → a45", "Trilho sup. +", "5V (aquecedor)"),
     (7, "MQ-135", "GND", "e46 → a46", "Trilho sup. −", "GND (mesmo trilho superior 5V)"),
@@ -911,7 +911,7 @@ pre{{background:#0b131b;border:1px solid var(--line);border-radius:8px;padding:1
 .hint{{color:var(--mut);font-size:12.5px;margin:6px 0 0}}
 </style></head><body>
 <header><h1>🌦️ Yucatan · Guia de Montagem na Protoboard</h1>
-<p>ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 — Protoboard MB-102 (830 pontos)</p>
+<p>ESP32 DevKit V1 + BMP280 · DHT22 · Módulo LDR Digital · Pluviômetro Reed Switch · MQ-135 - Protoboard MB-102 (830 pontos)</p>
 <div class="mobile-tip">🔄 <b>Dica no Celular:</b> Gire o aparelho deitado (horizontal) para ver a protoboard inteira com máxima área útil!</div>
 </header>
 
@@ -948,16 +948,16 @@ pre{{background:#0b131b;border:1px solid var(--line);border-radius:8px;padding:1
     <div class="alert ok"><b>Coerência de Malha:</b> Os sensores de 3,3V pegam VCC no trilho inferior e descarregam seu GND no trilho inferior. O MQ-135 (5V) pega VCC no trilho superior e descarrega seu GND no trilho superior. Nunca cruze corrente de um trilho para outro!</div>
     <div class="alert bad"><b>5V ≠ 3,3V:</b> O trilho de cima (+5V) nunca pode ser conectado ao de baixo (+3V3). O ESP32 NÃO tolera 5V nos pinos de GPIO.</div>
     <div class="alert ok"><b>Módulo LDR Digital (LM393):</b> O sensor é um módulo integrado com comparador LM393 e trimpot. Dispensa resistor externo de 10k! Conecta VCC em 3,3V, GND no terra inferior e o pino DO no GPIO34 (Active-Low).</div>
-    <div class="alert ok"><b>Pluviômetro Reed Switch Direto (Sem HX711):</b> A caçamba basculante possui apenas 2 fios. Conecta entre o GPIO16 e o GND inferior. O ESP32 utiliza <code>INPUT_PULLUP</code> interno. Cada basculada fecha o circuito magnético momentaneamente, gerando um pulso calibrado de 0,25 mm de precipitação. Dispensa célula de carga, placa HX711 e calibração de balança.</div>
+    <div class="alert ok"><b>Pluviômetro Reed Switch Direto (Sem HX711):</b> A caçamba basculante possui apenas 2 fios. Conecta entre o GPIO16 e o GND inferior. O ESP32 utiliza <code>INPUT_PULLUP</code> interno. A cada basculada o reed muda de estado (fechado de um lado, aberto do outro), valendo 0,318 mm de precipitação (valor nominal, a calibrar). Dispensa célula de carga, placa HX711 e calibração de balança.</div>
     <div class="alert"><b>MQ-135 e Aquecimento:</b> O sensor MQ-135 necessita de 5V para o filamento de aquecimento (~150mA). A saída AO passa pelo divisor resistivo R1 (10k) e R2 (20k) para que a tensão máxima no GPIO35 não ultrapasse 3,3V. O terra do divisor conecta ao GND do trilho superior.</div>
     <h2 style="margin-top:16px">Lista de material</h2><ul>{bom}</ul>
     <h2 style="margin-top:16px">Pinos no firmware (include/pinout.h)</h2>
-<pre>// include/pinout.h — Yucatan (ESP32 DevKit V1)
+<pre>// include/pinout.h - Yucatan (ESP32 DevKit V1)
 #define PIN_I2C_SDA         21   // BMP280 SDA
 #define PIN_I2C_SCL         22   // BMP280 SCL (addr 0x76)
 #define PIN_DHT_DATA        17   // DHT22 DATA (TX2)
 #define PIN_PLUVIOMETRO_REED 16  // Reed Switch Pluviômetro (INPUT_PULLUP)
-#define CHUVA_MM_POR_PULSO  0.25f// Calibração: 0.25 mm / pulso
+#define CHUVA_MM_POR_PULSO  0.318f // Nominal do CAD: calibrar
 #define PIN_LDR_DO          34   // Módulo LDR Digital DO (LM393 Active-Low)
 #define PIN_MQ135_ANALOG    35   // MQ-135 AO após divisor 10k/20k</pre>
   </section>

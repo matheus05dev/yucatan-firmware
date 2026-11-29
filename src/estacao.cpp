@@ -3,6 +3,7 @@
 #include "mbedtls/gcm.h"
 #include "mbedtls/md.h"
 #include "pinout.h"
+#include "pluviometro.h"
 #include <Adafruit_BMP280.h>
 #include <Arduino.h>
 #include <ArduinoJson.h>
@@ -11,6 +12,7 @@
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <Wire.h>
+#include <esp_timer.h>
 #include <math.h>
 #include <time.h>
 
@@ -36,16 +38,20 @@ Adafruit_BMP280 bmp;
 DHT dht(PIN_DHT_DATA, DHT22);
 
 // Pluviômetro de Caçamba Basculante (Reed Switch Digital)
-volatile unsigned long pulsos_chuva_reed = 0;
-volatile unsigned long ultimo_pulso_reed_ms = 0;
+// A leitura roda no esp_timer para não perder basculadas enquanto o loop
+// está preso no Wi-Fi, no scan ou na reconexão MQTT.
+Pluviometro pluviometro;
+portMUX_TYPE pluvMux = portMUX_INITIALIZER_UNLOCKED;
 
-void IRAM_ATTR isr_reed_switch() {
-  unsigned long agora = millis();
-  if (agora - ultimo_pulso_reed_ms >
-      80) { // Debounce de 80ms contra repiques mecânicos
-    pulsos_chuva_reed++;
-    ultimo_pulso_reed_ms = agora;
-  }
+uint32_t minutoDesdeBoot() { return esp_timer_get_time() / 60000000LL; }
+
+void amostrarPluviometro(void *) {
+  bool nivel = digitalRead(PIN_PLUVIOMETRO_REED);
+  uint32_t minuto = minutoDesdeBoot();
+  portENTER_CRITICAL(&pluvMux);
+  if (pluviometro.amostrar(nivel))
+    pluviometro.registrar(minuto);
+  portEXIT_CRITICAL(&pluvMux);
 }
 
 unsigned long lastMsg = 0;
@@ -468,14 +474,20 @@ void inicializar_sensores() {
 
   // 4. Pluviômetro de Caçamba Basculante (Reed Switch Digital)
   pinMode(PIN_PLUVIOMETRO_REED, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(PIN_PLUVIOMETRO_REED), isr_reed_switch,
-                  FALLING);
+  delay(10);
+  pluviometro.iniciar(digitalRead(PIN_PLUVIOMETRO_REED));
+  esp_timer_create_args_t pluv_args = {};
+  pluv_args.callback = &amostrarPluviometro;
+  pluv_args.name = "pluviometro";
+  esp_timer_handle_t pluv_timer;
+  ESP_ERROR_CHECK(esp_timer_create(&pluv_args, &pluv_timer));
+  ESP_ERROR_CHECK(esp_timer_start_periodic(pluv_timer, PLUV_AMOSTRA_US));
   sensorHealth.reed_online = true;
   Serial.printf("[INIT] Pluviometro Caçamba Basculante (Reed Switch): GPIO "
-                "%d pronto (INPUT_PULLUP | FALLING)\n",
+                "%d pronto (INPUT_PULLUP | debounce 20 ms)\n",
                 PIN_PLUVIOMETRO_REED);
   Serial.printf(
-      "  ✓ Calibracao: 1 pulso (basculamento) = %.2f mm de chuva acumulada\n",
+      "  ✓ Calibracao: 1 pulso (basculamento) = %.3f mm de chuva\n",
       CHUVA_MM_POR_PULSO);
 
   Serial.println(F("========================================================="
@@ -619,10 +631,17 @@ int obter_qualidade_ar_gas(int &raw_adc_out, float &tensao_ao_out) {
 }
 
 // Leitura real do Pluviômetro de Caçamba Basculante (Reed Switch)
-int obter_chuva_acumulada_mm(float &chuva_mm_float_out) {
-  chuva_mm_float_out = (float)pulsos_chuva_reed * CHUVA_MM_POR_PULSO;
-  int mm = (int)roundf(chuva_mm_float_out);
-  return constrain(mm, 0, 500);
+// Chuva acumulada nos últimos 60 minutos, a mesma janela do "rain.1h" que o
+// simulador envia e que os limiares de alerta da API assumem.
+float obter_chuva_ultima_hora_mm(uint32_t &pulsos_total_out,
+                                 bool &reed_aberto_out) {
+  uint32_t minuto = minutoDesdeBoot();
+  portENTER_CRITICAL(&pluvMux);
+  uint32_t pulsos_hora = pluviometro.pulsosUltimaHora(minuto);
+  pulsos_total_out = pluviometro.total();
+  reed_aberto_out = pluviometro.nivel();
+  portEXIT_CRITICAL(&pluvMux);
+  return constrain(pulsos_hora * CHUVA_MM_POR_PULSO, 0.0f, 500.0f);
 }
 
 void setup() {
@@ -695,8 +714,11 @@ void loop() {
     float mq_volts = 0.0f;
     int gas = obter_qualidade_ar_gas(mq_raw, mq_volts);
 
-    float chuva_mm_float = 0.0f;
-    int chuva_mm = obter_chuva_acumulada_mm(chuva_mm_float);
+    uint32_t pulsos_chuva = 0;
+    bool reed_aberto = true;
+    char chuva_mm[16]; // texto idêntico no JSON e na assinatura HMAC
+    formatarMm(obter_chuva_ultima_hora_mm(pulsos_chuva, reed_aberto), chuva_mm,
+               sizeof(chuva_mm));
 
     char statusDht[44];
     if (sensorHealth.dht22_online) {
@@ -733,8 +755,8 @@ void loop() {
 
     char statusChuva[44];
     snprintf(statusChuva, sizeof(statusChuva),
-             "ReedSwitch GPIO %02d (P=%lu | %.2fmm)", PIN_PLUVIOMETRO_REED,
-             pulsos_chuva_reed, chuva_mm_float);
+             "Reed GPIO %02d (P=%u | %s)", PIN_PLUVIOMETRO_REED,
+             (unsigned)pulsos_chuva, reed_aberto ? "aberto" : "fechado");
 
     Serial.println(F("┌──────────────────────── [TELEMETRIA METEOROLÓGICA] "
                      "────────────────────────┐"));
@@ -750,7 +772,7 @@ void loop() {
     Serial.printf("│ Redução QNH:        (Backend)[%-42s] │\n",
                   "Delegado à Nuvem via Altitude Real");
     Serial.printf("│ Qualidade do Ar:    %4d ppm  [%-42s] │\n", gas, statusMq);
-    Serial.printf("│ Pluviometria:       %4d mm   [%-42s] │\n", chuva_mm,
+    Serial.printf("│ Chuva (60 min):    %5s mm   [%-42s] │\n", chuva_mm,
                   statusChuva);
     Serial.println(F("└────────────────────────────────────────────────────"
                      "────────────────────────┘"));
@@ -763,7 +785,7 @@ void loop() {
     doc["luz_pct"] = luz_pct;
     doc["pressao"] = pressao;
     doc["gas"] = gas;
-    doc["chuva_mm"] = chuva_mm;
+    doc["chuva_mm"] = serialized(String(chuva_mm));
 
     // 2. Escaneamento Condicional e Criptografia AES-GCM
     if (loopCounter == 1) {

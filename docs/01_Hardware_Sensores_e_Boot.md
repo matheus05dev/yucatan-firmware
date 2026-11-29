@@ -1,4 +1,4 @@
-# 01 — Arquitetura de Hardware, Sensores, Identidade True RNG & Boot NTP
+# 01 - Arquitetura de Hardware, Sensores, Identidade True RNG & Boot NTP
 
 Este documento detalha o funcionamento de inicialização do microcontrolador **ESP32** em [`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp), cobrindo o provisionamento autônomo de identidade na memória Flash (**NVS**), a geração de entropia física via rádio (**True RNG**), a sincronização de relógio atômico (**NTP**) e o contrato das grandezas sensoriadas.
 
@@ -88,6 +88,6 @@ No pacote publicado em `estacao/{UUID}/dados`, o firmware empacota 6 variáveis 
 | `luz_pct` | `int` | Luminosidade relativa | Módulo LDR 3 pinos (LM393 `DO`/`D0`, Active-Low) | `0` a `100 %` |
 | `pressao` | `int` | Pressão barométrica | BMP280 (I2C) / Potenciômetro | `300` a `1200 hPa` |
 | `gas` | `int` | Resistência de gases | MQ-135 | `0` a `50000 Ω` |
-| `chuva_mm` | `int` / `float` | Precipitação acumulada | Caçamba Basculante (Reed Switch GPIO16) / Célula HX711 | `0.0` a `500.0 mm` |
+| `chuva_mm` | `float` | Precipitação acumulada nos últimos 60 min | Caçamba Basculante (Reed Switch GPIO16) | `0.0` a `500.0 mm` |
 
 > **Nota sobre Conversão de String no HMAC**: Na linha 230 de `estacao.cpp`, as leituras inteiras são formatadas diretamente via `String(valor)` para garantir representação textual idêntica (sem casas decimais espúrias de ponto flutuante como `.00`) quando o Python reconstrói a string `f"{estacao_payload}|{nonce}|{temp}|..."` para verificar o `HMAC-SHA256`.

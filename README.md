@@ -1,4 +1,4 @@
-# ⚡ Yucatan Firmware — Telemetria Embarcada & Geolocalização Bare-Metal (ESP32)
+# ⚡ Yucatan Firmware - Telemetria Embarcada & Geolocalização Bare-Metal (ESP32)
 
 > Firmware em **C++ (Arduino / ESP-IDF)** para microcontroladores **ESP32**, equipado com filtragem espacial de rádio via **Min-Heap $O(N \log K)$ na Stack**, deduplicação de BSSIDs por máscara binária (`0xFD`), criptografia autenticada **`AES-256-GCM`** e assinatura **`HMAC-SHA256`** via acelerador **mbedTLS**.
 
@@ -6,7 +6,7 @@
 
 ## 🎯 Escopo & Responsabilidade
 
-O repositório **`yucatan-firmware`** governa a operação física das estações meteorológicas do **Projeto Yucatan** (UNIP Sorocaba — Projeto e Desenvolvimento 2). Suas responsabilidades diretas na borda (*Edge*) são:
+O repositório **`yucatan-firmware`** governa a operação física das estações meteorológicas do **Projeto Yucatan** (UNIP Sorocaba - Projeto e Desenvolvimento 2). Suas responsabilidades diretas na borda (*Edge*) são:
 
 1. **Auto-Provisionamento por Entropia de Rádio (True RNG)**: Geração autônoma de identidade lógica **`UUIDv4` (RFC 4122)** a partir do ruído térmico/RF do registrador `esp_random()`, persistida na memória Flash não-volátil (**NVS / `Preferences`**).
 2. **Varredura Wi-Fi & Mitigação de GDOP na Camada 2**: Escaneamento de Access Points 802.11 vizinhos com filtro bit-a-bit de endereços MAC (`Regra A` residencial de 5 octetos e `Regra B` corporativa Cisco/Aruba com bitmask `0xFD`), eliminando antenas virtuais gêmeas antes da triangulação.
@@ -36,7 +36,7 @@ yucatan-firmware/
 
 ### 1. Pré-requisitos
 * **VS Code** com a extensão oficial [**PlatformIO IDE**](https://platformio.org/) instalada (ou PlatformIO Core CLI).
-* Placa **ESP32 DevKit v1** (conectada via cabo USB de dados — drivers CP210x ou CH340).
+* Placa **ESP32 DevKit v1** (conectada via cabo USB de dados - drivers CP210x ou CH340).
 
 ### 2. Configurar Segredos (`include/env.h`)
 O arquivo `include/env.h` é bloqueado pelo `.gitignore` para impedir vazamento de chaves criptográficas. Crie-o copiando o arquivo de exemplo:
@@ -94,7 +94,7 @@ flowchart TD
 
 Toda a engenharia de baixo nível, provas de complexidade e tabelas-verdade binárias estão documentadas na pasta [`docs/`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs):
 
-1. [**`01_Hardware_Sensores_e_Boot.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/01_Hardware_Sensores_e_Boot.md) — Arquitetura do ESP32, grandezas sensoriadas, geração de `UUIDv4` via True RNG de rádio, persistência NVS e sincronismo NTP (`gettimeofday`).
-2. [**`02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md) — **Base da Geolocalização**: Álgebra Booleana da máscara `0xFD` (GDOP), Min-Heap $O(N \log K)$ na Stack (740 bytes), Trilateração FSPL/OLS (com demonstração matricial $X=5, Y=5$) e integração 3D (Eixo $Z$).
-3. [**`03_Seguranca_MbedTLS_AEAD_e_HMAC.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/03_Seguranca_MbedTLS_AEAD_e_HMAC.md) — Pipeline criptográfico em C++ com `mbedtls`: derivação `SHA-256`, cifra autenticada `AES-256-GCM` (`iv`, `tag`, `ciphertext`) e assinatura `HMAC-SHA256`.
-4. [**`04_Guia_Compilacao_PlatformIO.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/04_Guia_Compilacao_PlatformIO.md) — Detalhamento do `platformio.ini` (`huge_app.csv`, `ArduinoJson v7`, `PubSubClient`), dimensionamento de buffer MQTT e diagnóstico de erros no monitor serial.
+1. [**`01_Hardware_Sensores_e_Boot.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/01_Hardware_Sensores_e_Boot.md) - Arquitetura do ESP32, grandezas sensoriadas, geração de `UUIDv4` via True RNG de rádio, persistência NVS e sincronismo NTP (`gettimeofday`).
+2. [**`02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md) - **Base da Geolocalização**: Álgebra Booleana da máscara `0xFD` (GDOP), Min-Heap $O(N \log K)$ na Stack (740 bytes), Trilateração FSPL/OLS (com demonstração matricial $X=5, Y=5$) e integração 3D (Eixo $Z$).
+3. [**`03_Seguranca_MbedTLS_AEAD_e_HMAC.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/03_Seguranca_MbedTLS_AEAD_e_HMAC.md) - Pipeline criptográfico em C++ com `mbedtls`: derivação `SHA-256`, cifra autenticada `AES-256-GCM` (`iv`, `tag`, `ciphertext`) e assinatura `HMAC-SHA256`.
+4. [**`04_Guia_Compilacao_PlatformIO.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/04_Guia_Compilacao_PlatformIO.md) - Detalhamento do `platformio.ini` (`huge_app.csv`, `ArduinoJson v7`, `PubSubClient`), dimensionamento de buffer MQTT e diagnóstico de erros no monitor serial.
