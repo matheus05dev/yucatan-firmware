@@ -23,7 +23,14 @@
 // O reed fica fechado com a caçamba de um lado e aberto do outro: cada mudança é uma basculada
 #define PIN_PLUVIOMETRO_REED     16      // GPIO 16 (RX2) -> Coluna 8 (j8) - Amostragem a cada 5 ms
 #define PIN_REED_SWITCH          16      // Alias de compatibilidade (GPIO 16)
-#define CHUVA_MM_POR_PULSO       0.318f  // Nominal do CAD (hardware/pluviometro). Trocar pelo valor da calibração
+
+// Calibração geométrica do pluviômetro (funil Ø interno 12.0 cm -> r = 6.0 cm -> A = 113.10 cm²):
+//   mm/pulso = (Volume_bascula_mL * 10) / (PI * r²) = (5.0 * 10) / 113.10 ≈ 0.442 mm/pulso
+// Calibração prática na bancada (seringa/copinho medidor):
+//   Pingue V_mL (ex: 50 mL) devagar no funil, conte N pulsos e atualize PLUVIOMETRO_VOLUME_ML = V_mL / N
+#define PLUVIOMETRO_RAIO_FUNIL_CM 6.0f
+#define PLUVIOMETRO_VOLUME_ML     5.0f
+#define CHUVA_MM_POR_PULSO        ((PLUVIOMETRO_VOLUME_ML * 10.0f) / (3.14159265f * PLUVIOMETRO_RAIO_FUNIL_CM * PLUVIOMETRO_RAIO_FUNIL_CM))
 
 // 4. Sensores no ADC1 / GPIO de Entrada (Imunes ao Modem Wi-Fi RF)
 // Módulo Sensor de Luz LDR 3 Pinos (LM393: VCC, GND, DO/D0) - Lógica Active-Low (LOW = Claro, HIGH = Escuro)
