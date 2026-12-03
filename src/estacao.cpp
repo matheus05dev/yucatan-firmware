@@ -294,10 +294,10 @@ int ultima_pressao_real = 1013; // Valor neutro padrão nível do mar apenas se
                                 // BMP280 estiver desconectado
 
 // Diagnóstico elétrico dos fios SDA (GPIO 21) e SCL (GPIO 22):
-// O módulo GY-BMP280 possui resistores de pull-up de 10kΩ para VCC em SDA e SCL.
-// Se ativarmos INPUT_PULLDOWN (~45kΩ) no ESP32 e o pino continuar HIGH (~2.7V),
-// prova que o fio está conectado ao módulo energizado. Se cair para LOW (0V),
-// o fio está desconectado/mau contato ou o BMP280 está sem VCC!
+// O módulo GY-BMP280 possui resistores de pull-up de 10kΩ para VCC em SDA e
+// SCL. Se ativarmos INPUT_PULLDOWN (~45kΩ) no ESP32 e o pino continuar HIGH
+// (~2.7V), prova que o fio está conectado ao módulo energizado. Se cair para
+// LOW (0V), o fio está desconectado/mau contato ou o BMP280 está sem VCC!
 bool g_sda_pullup_externo = false;
 bool g_scl_pullup_externo = false;
 bool g_i2c_pinos_invertidos = false;
@@ -398,15 +398,16 @@ void inicializar_sensores() {
 
   if (tentarInicializarBMP280()) {
     float p_init_qfe = bmp.readPressure() / 100.0f;
-    Serial.printf("  ✓ BMP280 inicializado no endereco I2C 0x%02X%s\n",
-                  sensorHealth.bmp280_addr,
-                  g_i2c_pinos_invertidos
-                      ? " [SDA/SCL INVERTIDOS AUTO-CORRIGIDOS]"
-                      : "");
-    Serial.printf("     -> Pressao Absoluta (QFE): %.1f hPa (Envio direto ao Backend para calculo de QNH)\n",
+    Serial.printf(
+        "  ✓ BMP280 inicializado no endereco I2C 0x%02X%s\n",
+        sensorHealth.bmp280_addr,
+        g_i2c_pinos_invertidos ? " [SDA/SCL INVERTIDOS AUTO-CORRIGIDOS]" : "");
+    Serial.printf("     -> Pressao Absoluta (QFE): %.1f hPa (Envio direto ao "
+                  "Backend para calculo de QNH)\n",
                   p_init_qfe);
   } else {
-    Serial.printf("  🔎 Teste Eletrico dos Fios I2C (Pull-up 10k da placa BMP280):\n");
+    Serial.printf(
+        "  🔎 Teste Eletrico dos Fios I2C (Pull-up 10k da placa BMP280):\n");
     Serial.printf("     -> Fio SDA (GPIO %d): %s\n", PIN_I2C_SDA,
                   g_sda_pullup_externo
                       ? "CONECTADO (3.3V da placa BMP detectado)"
@@ -428,8 +429,9 @@ void inicializar_sensores() {
       }
     }
     if (encontrados == 0) {
-      Serial.println(F("     -> Nenhum dispositivo I2C respondeu (verifique "
-                       "fios SDA=GPIO21, SCL=GPIO22, CSB=3V3, VCC=3V3 e GND)."));
+      Serial.println(
+          F("     -> Nenhum dispositivo I2C respondeu (verifique "
+            "fios SDA=GPIO21, SCL=GPIO22, CSB=3V3, VCC=3V3 e GND)."));
     }
   }
 
@@ -486,9 +488,8 @@ void inicializar_sensores() {
   Serial.printf("[INIT] Pluviometro Caçamba Basculante (Reed Switch): GPIO "
                 "%d pronto (INPUT_PULLUP | debounce 20 ms)\n",
                 PIN_PLUVIOMETRO_REED);
-  Serial.printf(
-      "  ✓ Calibracao: 1 pulso (basculamento) = %.3f mm de chuva\n",
-      CHUVA_MM_POR_PULSO);
+  Serial.printf("  ✓ Calibracao: 1 pulso (basculamento) = %.3f mm de chuva\n",
+                CHUVA_MM_POR_PULSO);
 
   Serial.println(F("========================================================="
                    "=======================\n"));
@@ -525,15 +526,18 @@ void obter_temperatura_e_umidade(int &temperatura, int &umidade,
 /**
  * Equação Hipsométrica Internacional (OMM / ICAO):
  * Reduz a pressão barométrica absoluta local (QFE, ex: 942.6 hPa em Sorocaba)
- * para a pressão equivalente ao Nível do Mar (QNH, ex: 1014.1 hPa dos satélites/METAR),
- * compensando a altitude local (h = 625m) e a temperatura real do ar (T em °C).
+ * para a pressão equivalente ao Nível do Mar (QNH, ex: 1014.1 hPa dos
+ * satélites/METAR), compensando a altitude local (h = 625m) e a temperatura
+ * real do ar (T em °C).
  *
- * Fórmula: P_QNH = P_QFE * (1 - (0.0065 * h) / (T + 0.0065 * h + 273.15)) ^ (-5.257)
+ * Fórmula: P_QNH = P_QFE * (1 - (0.0065 * h) / (T + 0.0065 * h + 273.15)) ^
+ * (-5.257)
  */
 float calcularPressaoNivelDoMarQNH(float pressao_qfe_hpa, float temp_c,
                                    float altitude_m = ALTITUDE_LOCAL_METROS) {
   if (isnan(temp_c) || temp_c < -40.0f || temp_c > 60.0f) {
-    temp_c = 25.0f; // Fallback térmico padrão caso termômetro ainda não tenha lido
+    temp_c =
+        25.0f; // Fallback térmico padrão caso termômetro ainda não tenha lido
   }
   float gradiente = 0.0065f * altitude_m;
   float base = 1.0f - (gradiente / (temp_c + gradiente + 273.15f));
@@ -545,17 +549,20 @@ float calcularPressaoNivelDoMarQNH(float pressao_qfe_hpa, float temp_c,
  * Estima a altitude física (metros acima do nível do mar) a partir da pressão
  * absoluta local (QFE) comparada à pressão ao nível do mar (QNH).
  */
-float calcularAltitudeBarometrica(float pressao_qfe_hpa,
-                                  float pressao_qnh_ref_hpa = PRESSAO_NIVEL_MAR_PADRAO) {
+float calcularAltitudeBarometrica(
+    float pressao_qfe_hpa,
+    float pressao_qnh_ref_hpa = PRESSAO_NIVEL_MAR_PADRAO) {
   if (pressao_qfe_hpa <= 0.0f || pressao_qnh_ref_hpa <= 0.0f)
     return 0.0f;
-  return 44330.0f * (1.0f - powf(pressao_qfe_hpa / pressao_qnh_ref_hpa, 0.1903f));
+  return 44330.0f *
+         (1.0f - powf(pressao_qfe_hpa / pressao_qnh_ref_hpa, 0.1903f));
 }
 
 // Leitura real da pressão barométrica via BMP280 (I2C)
 // Envia diretamente a Pressão Absoluta Local da Bancada (QFE em hPa).
-// A redução ao Nível do Mar (QNH) é calculada exclusivamente no Backend (FastAPI),
-// garantindo precisão com a altitude dinâmica resolvida por geolocalização.
+// A redução ao Nível do Mar (QNH) é calculada exclusivamente no Backend
+// (FastAPI), garantindo precisão com a altitude dinâmica resolvida por
+// geolocalização.
 int obter_pressao_barometrica(float &pressao_qfe_raw_out) {
   if (!sensorHealth.bmp280_online) {
     tentarInicializarBMP280(); // Tenta reconectar caso o cabo tenha sido
@@ -565,10 +572,12 @@ int obter_pressao_barometrica(float &pressao_qfe_raw_out) {
   if (sensorHealth.bmp280_online) {
     float p_pa = bmp.readPressure();
     if (!isnan(p_pa) && p_pa > 30000.0f && p_pa < 120000.0f) {
-      pressao_qfe_raw_out = p_pa / 100.0f; // Pressão local real na bancada (QFE ex: 942.6 hPa)
+      pressao_qfe_raw_out =
+          p_pa / 100.0f; // Pressão local real na bancada (QFE ex: 942.6 hPa)
 
       // Envia a pressão absoluta local (QFE) para o backend
-      ultima_pressao_real = constrain((int)roundf(pressao_qfe_raw_out), 300, 1200);
+      ultima_pressao_real =
+          constrain((int)roundf(pressao_qfe_raw_out), 300, 1200);
       return ultima_pressao_real;
     } else {
       sensorHealth.bmp280_online = false;
@@ -684,19 +693,8 @@ void loop() {
 
     char timeStr[20] = "00:00:00";
     struct tm timeinfo;
-    static int ultimo_dia_chuva = -1;
     if (getLocalTime(&timeinfo)) {
       strftime(timeStr, sizeof(timeStr), "%H:%M:%S", &timeinfo);
-      if (ultimo_dia_chuva == -1) {
-        ultimo_dia_chuva = timeinfo.tm_yday;
-      } else if (timeinfo.tm_yday != ultimo_dia_chuva) {
-        noInterrupts();
-        pulsos_chuva_reed = 0;
-        interrupts();
-        ultimo_dia_chuva = timeinfo.tm_yday;
-        Serial.println(
-            "🌅 [PLUVIOMETRO] Meia-noite (00:00 NTP) -> Acumulado diario zerado!");
-      }
     }
 
     // 1. Aquisição Direta dos Sensores Físicos Reais
@@ -734,12 +732,10 @@ void loop() {
 
     char statusBmp[44];
     if (sensorHealth.bmp280_online) {
-      snprintf(statusBmp, sizeof(statusBmp),
-               "QFE Bancada: %.1fhPa (0x%02X)", pressao_qfe_raw,
-               sensorHealth.bmp280_addr);
+      snprintf(statusBmp, sizeof(statusBmp), "QFE Bancada: %.1fhPa (0x%02X)",
+               pressao_qfe_raw, sensorHealth.bmp280_addr);
     } else {
-      snprintf(statusBmp, sizeof(statusBmp),
-               "Offline [SDA21:%s SCL22:%s]",
+      snprintf(statusBmp, sizeof(statusBmp), "Offline [SDA21:%s SCL22:%s]",
                g_sda_pullup_externo ? "3V3" : "0V!",
                g_scl_pullup_externo ? "3V3" : "0V!");
     }
@@ -754,9 +750,9 @@ void loop() {
              PIN_MQ135_ANALOG, mq_raw, mq_volts);
 
     char statusChuva[44];
-    snprintf(statusChuva, sizeof(statusChuva),
-             "Reed GPIO %02d (P=%u | %s)", PIN_PLUVIOMETRO_REED,
-             (unsigned)pulsos_chuva, reed_aberto ? "aberto" : "fechado");
+    snprintf(statusChuva, sizeof(statusChuva), "Reed GPIO %02d (P=%u | %s)",
+             PIN_PLUVIOMETRO_REED, (unsigned)pulsos_chuva,
+             reed_aberto ? "aberto" : "fechado");
 
     Serial.println(F("┌──────────────────────── [TELEMETRIA METEOROLÓGICA] "
                      "────────────────────────┐"));
