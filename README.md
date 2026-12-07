@@ -92,9 +92,9 @@ flowchart TD
 
 ## 📚 Documentação Técnica Aprofundada (`/docs`)
 
-Toda a engenharia de baixo nível, provas de complexidade e tabelas-verdade binárias estão documentadas na pasta [`docs/`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs):
+Toda a engenharia de baixo nível, provas de complexidade e tabelas-verdade binárias estão documentadas na pasta [`docs/`](docs):
 
-1. [**`01_Hardware_Sensores_e_Boot.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/01_Hardware_Sensores_e_Boot.md) - Arquitetura do ESP32, grandezas sensoriadas, geração de `UUIDv4` via True RNG de rádio, persistência NVS e sincronismo NTP (`gettimeofday`).
-2. [**`02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md) - **Base da Geolocalização**: Álgebra Booleana da máscara `0xFD` (GDOP), Min-Heap $O(N \log K)$ na Stack (740 bytes), Trilateração FSPL/OLS (com demonstração matricial $X=5, Y=5$) e integração 3D (Eixo $Z$).
-3. [**`03_Seguranca_MbedTLS_AEAD_e_HMAC.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/03_Seguranca_MbedTLS_AEAD_e_HMAC.md) - Pipeline criptográfico em C++ com `mbedtls`: derivação `SHA-256`, cifra autenticada `AES-256-GCM` (`iv`, `tag`, `ciphertext`) e assinatura `HMAC-SHA256`.
-4. [**`04_Guia_Compilacao_PlatformIO.md`**](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/docs/04_Guia_Compilacao_PlatformIO.md) - Detalhamento do `platformio.ini` (`huge_app.csv`, `ArduinoJson v7`, `PubSubClient`), dimensionamento de buffer MQTT e diagnóstico de erros no monitor serial.
+1. [**`01_Hardware_Sensores_e_Boot.md`**](docs/01_Hardware_Sensores_e_Boot.md) - Arquitetura do ESP32, grandezas sensoriadas, geração de `UUIDv4` via True RNG de rádio, persistência NVS e sincronismo NTP (`gettimeofday`).
+2. [**`02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md`**](docs/02_Base_Geolocalizacao_Bare_Metal_e_Logica_Binaria.md) - **Base da Geolocalização**: Álgebra Booleana da máscara `0xFD` (GDOP), Min-Heap $O(N \log K)$ na Stack (740 bytes), Trilateração FSPL/OLS (com demonstração matricial $X=5, Y=5$) e integração 3D (Eixo $Z$).
+3. [**`03_Seguranca_MbedTLS_AEAD_e_HMAC.md`**](docs/03_Seguranca_MbedTLS_AEAD_e_HMAC.md) - Pipeline criptográfico em C++ com `mbedtls`: derivação `SHA-256`, cifra autenticada `AES-256-GCM` (`iv`, `tag`, `ciphertext`) e assinatura `HMAC-SHA256`.
+4. [**`04_Guia_Compilacao_PlatformIO.md`**](docs/04_Guia_Compilacao_PlatformIO.md) - Detalhamento do `platformio.ini` (`huge_app.csv`, `ArduinoJson v7`, `PubSubClient`), dimensionamento de buffer MQTT e diagnóstico de erros no monitor serial.

@@ -1,6 +1,6 @@
 # 03 - Segurança Embarcada: mbedTLS, AES-256-GCM (AEAD) & HMAC-SHA256
 
-Este documento especifica a implementação criptográfica nativa em C++ no arquivo [`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L107-L182), utilizando a suíte **ARM mbedTLS** embutida no SDK do ESP32 (com aceleração por hardware criptográfico nos registradores AES e SHA do chip Xtensa LX6).
+Este documento especifica a implementação criptográfica nativa em C++ no arquivo [`src/estacao.cpp`](../src/estacao.cpp#L107-L182), utilizando a suíte **ARM mbedTLS** embutida no SDK do ESP32 (com aceleração por hardware criptográfico nos registradores AES e SHA do chip Xtensa LX6).
 
 ---
 
@@ -54,7 +54,7 @@ String generateHMAC(String payload) {
 
 Se os endereços MAC (`BSSIDs`) capturados ao redor da estação trafegassem em texto claro pelo broker MQTT, qualquer pessoa escutando a rede poderia jogá-los em bases públicas (como WiGLE ou Google) e descobrir o endereço residencial exato onde o hardware está instalado.
 
-A função [`encryptAESGCM()`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L142-L182) implementa **AEAD (*Authenticated Encryption with Associated Data*)** no modo **Galois/Counter Mode (GCM)** em quatro passos:
+A função [`encryptAESGCM()`](../src/estacao.cpp#L142-L182) implementa **AEAD (*Authenticated Encryption with Associated Data*)** no modo **Galois/Counter Mode (GCM)** em quatro passos:
 
 ```mermaid
 flowchart LR
@@ -78,7 +78,7 @@ mbedtls_md_update(&md_ctx, (const unsigned char *)secret_key, strlen(secret_key)
 mbedtls_md_finish(&md_ctx, aesKey);
 mbedtls_md_free(&md_ctx);
 ```
-Isso garante compatibilidade binária bit-a-bit com a linha `key_256 = hashlib.sha256(secret_key).digest()` em [`app/core/crypto.py`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-api/app/core/crypto.py#L16) na API Python.
+Isso garante compatibilidade binária bit-a-bit com a linha `key_256 = hashlib.sha256(secret_key).digest()` em [`app/core/crypto.py`](https://github.com/matheus05dev/yucatan-api/blob/main/app/core/crypto.py#L16) na API Python.
 
 ### Passo 2: Geração do Initialization Vector (IV de 96 bits)
 No modo GCM (NIST SP 800-38D), o tamanho ótimo de nonce/IV é de **12 bytes ($96\text{ bits}$)**. A cada envio, o firmware sorteia 12 bytes frescos direto do gerador de entropia de rádio:

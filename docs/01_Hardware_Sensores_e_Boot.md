@@ -1,6 +1,6 @@
 # 01 - Arquitetura de Hardware, Sensores, Identidade True RNG & Boot NTP
 
-Este documento detalha o funcionamento de inicialização do microcontrolador **ESP32** em [`src/estacao.cpp`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp), cobrindo o provisionamento autônomo de identidade na memória Flash (**NVS**), a geração de entropia física via rádio (**True RNG**), a sincronização de relógio atômico (**NTP**) e o contrato das grandezas sensoriadas.
+Este documento detalha o funcionamento de inicialização do microcontrolador **ESP32** em [`src/estacao.cpp`](../src/estacao.cpp), cobrindo o provisionamento autônomo de identidade na memória Flash (**NVS**), a geração de entropia física via rádio (**True RNG**), a sincronização de relógio atômico (**NTP**) e o contrato das grandezas sensoriadas.
 
 ---
 
@@ -8,7 +8,7 @@ Este documento detalha o funcionamento de inicialização do microcontrolador **
 
 Dispositivos IoT distribuídos em campo não devem depender de IDs sequenciais gravados manualmente no código-fonte (o que causaria colisão de tópicos MQTT ao gravar o mesmo firmware em duas placas).
 
-A função [`generateUUID()`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L56-L73) gera um identificador universalmente único em conformidade estrita com a **RFC 4122 (Versão 4)** usando o gerador de números verdadeiramente aleatórios por hardware (**TRNG**) do ESP32:
+A função [`generateUUID()`](../src/estacao.cpp#L56-L73) gera um identificador universalmente único em conformidade estrita com a **RFC 4122 (Versão 4)** usando o gerador de números verdadeiramente aleatórios por hardware (**TRNG**) do ESP32:
 
 ```cpp
 String generateUUID() {
@@ -37,7 +37,7 @@ Enquanto a função `rand()` padrão do C utiliza um gerador pseudoaleatório li
 
 ## 💾 2. Persistência Não-Volátil na Flash (`NVS / Preferences`)
 
-Para que a estação mantenha a mesma identidade após quedas de energia ou reinicializações, a função [`provisionar_estacao()`](file:///C:/Users/Usuario/Documents/Projetos/yucatan-firmware/src/estacao.cpp#L75-L91) utiliza a partição **NVS (*Non-Volatile Storage*)** da memória Flash SPI através da biblioteca `Preferences.h`:
+Para que a estação mantenha a mesma identidade após quedas de energia ou reinicializações, a função [`provisionar_estacao()`](../src/estacao.cpp#L75-L91) utiliza a partição **NVS (*Non-Volatile Storage*)** da memória Flash SPI através da biblioteca `Preferences.h`:
 
 1. Abre o namespace `"yacutan"` em modo leitura/escrita (`preferences.begin("yacutan", false)`).
 2. Tenta ler a chave `"station_id"`.

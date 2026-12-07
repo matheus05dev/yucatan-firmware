@@ -68,8 +68,7 @@ def find_input_file(specified_input):
     candidates = [
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "estacao_yucatan_3d.glb"),
         os.path.expanduser("~/Downloads/estacao_yucatan_3d.glb"),
-        os.path.expanduser("~/Downloads/estacao_yucatan_completa.glb"),
-        os.path.join(r"C:\Users\Usuario\Downloads", "estacao_yucatan_3d.glb")
+        os.path.expanduser("~/Downloads/estacao_yucatan_completa.glb")
     ]
     for c in candidates:
         if os.path.exists(c):
